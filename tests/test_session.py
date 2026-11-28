@@ -41,6 +41,13 @@ def test_bare_jwt_requires_uuid() -> None:
     assert session.parse_import(tok, uuid=UUID).uuid == UUID
 
 
+def test_opaque_non_jwt_token_is_accepted() -> None:
+    s = session.parse_import(json.dumps({"uuid": UUID, "token": "a1b2c3d4e5f6a7b8c9d0"}))
+    assert s.token == "a1b2c3d4e5f6a7b8c9d0"
+    assert s.expires_at is None
+    assert not s.is_expired
+
+
 def test_expired_token_is_rejected() -> None:
     with pytest.raises(AuthExpired):
         session.parse_import(midigi_cookie(make_jwt(exp_in=-60)))

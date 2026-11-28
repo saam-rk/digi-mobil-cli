@@ -167,10 +167,9 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
             "The session does not include a token.",
             hint="If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide).",
         )
-    if token and not looks_like_jwt(token):
-        raise UsageError("The token is not in JWT format.")
-
-    exp = jwt_expiry(token)
+    # The token is sent as an opaque Bearer value. It is usually a JWT (then we can read its expiry),
+    # but Mi DIGI may issue other formats: accept them and let the server decide if it is valid.
+    exp = jwt_expiry(token) if looks_like_jwt(token) else None
     session = Session(
         uuid=uid,
         token=token,
