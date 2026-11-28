@@ -1,0 +1,12 @@
+{
+  "data": {
+    "packageServicesStatus": {
+      "voicemailStatus": true,
+      "callWaitingStatus": false,
+      "callNotificationStatus": "1",
+      "roaming": {
+        "active": true
+      }
+    }
+  }
+}

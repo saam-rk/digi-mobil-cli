@@ -1,0 +1,32 @@
+{
+  "data": {
+    "productFrontendId": "21",
+    "startBillingPeriod": {
+      "day": 12,
+      "month": "11",
+      "year": 2026
+    },
+    "endBillingPeriod": {
+      "day": 11,
+      "month": "12",
+      "year": 2026
+    },
+    "subscriber": {
+      "balance": "4,35",
+      "isBlocked": false,
+      "additionalConsumption": {},
+      "gauge": {
+        "product": {
+          "current": {
+            "amount": 6.2,
+            "unit": "GB"
+          },
+          "initial": {
+            "amount": 10,
+            "unit": "GB"
+          }
+        }
+      }
+    }
+  }
+}

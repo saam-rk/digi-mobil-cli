@@ -1,0 +1,24 @@
+{
+  "data": {
+    "getTopupHistory": [
+      {
+        "date": "2026-11-12",
+        "amount": "10,00",
+        "msisdn": "600000003",
+        "method": "Tarjeta"
+      },
+      {
+        "date": "2026-10-12",
+        "amount": "10,00",
+        "msisdn": "600000003",
+        "method": "Bizum"
+      },
+      {
+        "date": "2026-09-11",
+        "amount": "15,00",
+        "msisdn": "600000003",
+        "method": "Tarjeta"
+      }
+    ]
+  }
+}

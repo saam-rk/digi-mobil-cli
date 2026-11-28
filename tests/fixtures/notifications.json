@@ -1,0 +1,21 @@
+{
+  "data": {
+    "list": [
+      {
+        "id": "n1",
+        "title": "Tu factura de noviembre ya está disponible",
+        "body": "Puedes consultarla en Mi DIGI.",
+        "isRead": false,
+        "createdAt": "2026-11-02T09:00:00Z"
+      },
+      {
+        "id": "n2",
+        "title": "Has acumulado 20 GB",
+        "body": "Los GB que no gastas se acumulan para el mes siguiente.",
+        "isRead": true,
+        "createdAt": "2026-10-01T09:00:00Z"
+      }
+    ],
+    "total": 2
+  }
+}

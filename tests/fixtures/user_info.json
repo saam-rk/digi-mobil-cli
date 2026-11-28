@@ -1,0 +1,17 @@
+{
+  "data": {
+    "getUserInfo": {
+      "clientId": "1000001",
+      "name": "Ana",
+      "lastName1": "García",
+      "lastName2": "López",
+      "isTitular": true,
+      "email": "usuario@example.com",
+      "phoneContact": "600000001",
+      "documentNumber": "00000000T",
+      "allowCommercialCommunication": false,
+      "allowUseData": true,
+      "userName": "600000001"
+    }
+  }
+}

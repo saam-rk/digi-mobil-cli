@@ -1,0 +1,78 @@
+{
+  "data": {
+    "invoices": [
+      {
+        "id": "F26-0011",
+        "date": {
+          "day": 1,
+          "month": "11",
+          "year": 2026
+        },
+        "price": "38,50",
+        "status": "unpaid",
+        "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0011/pdf",
+        "details": [
+          {
+            "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0011/detail",
+            "invoiceId": "F26-0011"
+          }
+        ]
+      },
+      {
+        "id": "F26-0010",
+        "date": {
+          "day": 1,
+          "month": "10",
+          "year": 2026
+        },
+        "price": "37,00",
+        "status": "paid",
+        "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0010/pdf"
+      },
+      {
+        "id": "F26-0009",
+        "date": {
+          "day": 1,
+          "month": "09",
+          "year": 2026
+        },
+        "price": "41,20",
+        "status": "paid",
+        "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0009/pdf"
+      },
+      {
+        "id": "F26-0008",
+        "date": {
+          "day": 1,
+          "month": "08",
+          "year": 2026
+        },
+        "price": "35,00",
+        "status": "paid",
+        "url": null
+      },
+      {
+        "id": "F26-0007",
+        "date": {
+          "day": 1,
+          "month": "07",
+          "year": 2026
+        },
+        "price": "35,00",
+        "status": "paid",
+        "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0007/pdf"
+      },
+      {
+        "id": "F26-0006",
+        "date": {
+          "day": 1,
+          "month": "06",
+          "year": 2026
+        },
+        "price": "44,90",
+        "status": "paid",
+        "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0006/pdf"
+      }
+    ]
+  }
+}

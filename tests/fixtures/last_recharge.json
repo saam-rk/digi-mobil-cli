@@ -1,0 +1,12 @@
+{
+  "data": {
+    "getLastRecharge": [
+      {
+        "date": "2026-11-12",
+        "amount": "10,00",
+        "msisdn": "600000003",
+        "method": "Tarjeta"
+      }
+    ]
+  }
+}

@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import httpx
+from typer.testing import CliRunner
+
+from conftest import midigi_cookie
+from digi_cli import config
+from digi_cli.cli import app, hoist_global_flags
+
+runner = CliRunner()
+
+
+def run(*args: str, input: str | None = None):
+    return runner.invoke(app, list(args), input=input)
+
+
+def js(result) -> object:
+    return json.loads(result.stdout)
+
+
+def test_hoist_global_flags() -> None:
+    assert hoist_global_flags(["invoices", "list", "--json", "-n", "3"]) == [
+        "--json",
+        "invoices",
+        "list",
+        "-n",
+        "3",
+    ]
+    assert hoist_global_flags(["raw", "--", "--json"]) == ["raw", "--", "--json"]
+
+
+def test_no_session_gives_exit_3_and_json_error(fake) -> None:
+    r = run("--json", "usage")
+    assert r.exit_code == 3
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "auth_missing" and "digi auth login" in err["hint"]
+
+
+def test_auth_import_status_logout(fake) -> None:
+    from conftest import make_jwt
+
+    tok = make_jwt()
+    r = run("--json", "auth", "import", "--stdin", input=midigi_cookie(tok))
+    assert r.exit_code == 0, r.stderr
+    data = js(r)
+    assert data["logged_in"] is True and data["verified"] is True
+    assert tok not in r.stdout
+    assert config.session_path().exists()
+
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 0 and js(r)["logged_in"] is True
+
+    r = run("--json", "auth", "logout")
+    assert r.exit_code == 0 and js(r)["removed"] is True
+    assert run("--json", "auth", "status").exit_code == 3
+
+
+def test_lines(fake, logged_in) -> None:
+    r = run("--json", "lines")
+    assert r.exit_code == 0, r.stderr
+    lines = js(r)
+    assert [ln["kind"] for ln in lines] == ["mobile", "mobile", "fiber", "tv", "mobile"]
+    assert "raw" not in lines[0]
+    r = run("--json", "--raw", "lines", "--kind", "fiber")
+    assert len(js(r)) == 1 and "raw" in js(r)[0]
+
+
+def test_usage_default_and_selectors(fake, logged_in) -> None:
+    r = run("--json", "usage")
+    assert r.exit_code == 0, r.stderr
+    u = js(r)
+    assert u["line"]["msisdn"] == "600000001" and len(u["buckets"]) == 3
+
+    assert js(run("--json", "usage", "600 000 002"))["unlimited"] is True
+    assert js(run("--json", "usage", "Tarjeta viajes"))["balance_eur"] == 4.35
+    assert "/v2/prepaid-mobiles/9101" in fake.paths()
+    assert run("--json", "usage", "does-not-exist").exit_code == 4
+
+
+def test_usage_all(fake, logged_in) -> None:
+    r = run("--json", "usage", "--all")
+    assert r.exit_code == 0 and len(js(r)) == 3
+
+
+def test_default_line_from_config(fake, logged_in) -> None:
+    assert run("--json", "config", "set", "default_line", "600000002").exit_code == 0
+    assert js(run("--json", "usage"))["line"]["msisdn"] == "600000002"
+
+
+def test_invoices(fake, logged_in, tmp_path: Path) -> None:
+    r = run("--json", "invoices", "list", "-n", "3")
+    assert r.exit_code == 0, r.stderr
+    data = js(r)
+    assert data["contract"]["id"] == "500001" and len(data["invoices"]) == 3
+
+    assert js(run("--json", "invoices", "list", "--status", "unpaid"))["invoices"][0]["id"] == "F26-0011"
+    assert js(run("--json", "invoices", "last"))["invoice"]["amount_eur"] == 38.5
+    assert js(run("--json", "invoices", "next"))["estimate"]["amount_eur"] == 36.75
+
+    r = run("--json", "invoices", "download", "--details", "-o", str(tmp_path))
+    assert r.exit_code == 0, r.stderr
+    files = js(r)["files"]
+    assert len(files) == 2 and all(Path(f["file"]).read_bytes().startswith(b"%PDF") for f in files)
+
+
+def test_services_puk_fiber_notifications_recharges(fake, logged_in) -> None:
+    svc = js(run("--json", "services"))
+    assert {s["key"] for s in svc["services"]} >= {"voicemail", "commercialcallsblock", "callsto118"}
+
+    puk = js(run("--json", "puk"))
+    assert puk["puk"] == "••••78" and puk["revealed"] is False
+    assert js(run("--json", "puk", "--reveal"))["puk"] == "12345678"
+
+    fib = js(run("--json", "fiber"))
+    assert fib["speed"] == "1000 Mb" and fib["router_model"] == "ZTE F6640"
+
+    notes = js(run("--json", "notifications"))
+    assert notes[0]["read"] is False
+
+    rec = js(run("--json", "recharges", "Tarjeta viajes"))
+    assert len(rec["recharges"]) == 3
+    assert js(run("--json", "recharges", "--last"))["recharges"][0]["amount_eur"] == 10.0
+
+
+def test_home_json(fake, logged_in) -> None:
+    r = run("--json", "home")
+    assert r.exit_code == 0, r.stderr
+    d = js(r)
+    assert d["account"]["name"] == "Ana" and len(d["usage"]) == 3 and d["last_invoices"]
+
+
+def test_raw_blocklist_and_ok(fake, logged_in) -> None:
+    r = run("--json", "raw", "login/as/xyz")
+    assert r.exit_code == 2
+    r = run("--json", "raw", "getUserContracts", "--uuid")
+    assert r.exit_code == 0 and "getUserContracts" in js(r)
+
+
+def test_blocked_by_captcha_exit_8(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(400, json={"_error": {"message": 9000}})
+    r = run("--json", "lines")
+    assert r.exit_code == 8
+    assert json.loads(r.stderr)["error"]["code"] == "blocked"
+
+
+def test_expired_server_side_exit_3(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(401, json={"_error": {"message": 401}})
+    assert run("--json", "lines").exit_code == 3
+
+
+def test_pretty_rendering_does_not_crash(fake, logged_in) -> None:
+    for args in (
+        ["home"],
+        ["usage"],
+        ["usage", "--all"],
+        ["lines"],
+        ["contracts"],
+        ["me"],
+        ["invoices", "list"],
+        ["invoices", "last"],
+        ["invoices", "next"],
+        ["services"],
+        ["puk"],
+        ["fiber"],
+        ["notifications"],
+        ["recharges", "3"],
+        ["theme"],
+        ["version"],
+        ["doctor"],
+        ["auth", "status"],
+    ):
+        r = run("--pretty", *args)
+        assert r.exit_code == 0, (args, r.stdout, r.stderr)
+        assert r.stdout.strip()
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0 and "\x1b[" not in r.stdout

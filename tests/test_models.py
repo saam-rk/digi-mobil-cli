@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from conftest import load
+from digi_cli.api.client import dig, unwrap
+from digi_cli.errors import ApiChanged
+from digi_cli.models import (
+    parse_account,
+    parse_contracts,
+    parse_date,
+    parse_estimated,
+    parse_invoices,
+    parse_number,
+    parse_services,
+    parse_usage,
+    to_gb,
+)
+
+
+def body(name: str, key: str | None = None):
+    data = unwrap(load(name))
+    return dig(data, key) if key else data
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("12,50", 12.5),
+        ("1.234,56", 1234.56),
+        ("12.5", 12.5),
+        (7, 7.0),
+        ("38,50 €", 38.5),
+        (None, None),
+        ("", None),
+    ],
+)
+def test_parse_number(raw, expected) -> None:
+    assert parse_number(raw) == expected
+
+
+def test_parse_date_variants() -> None:
+    assert parse_date({"day": 1, "month": "11", "year": 2026}) == date(2026, 11, 1)
+    assert parse_date("2026-11-30") == date(2026, 11, 30)
+    assert parse_date("30/11/2026") == date(2026, 11, 30)
+    assert parse_date("2026-11-02T09:00:00Z") == date(2026, 11, 2)
+    assert parse_date({"month": "x"}) is None
+
+
+def test_to_gb_units() -> None:
+    assert to_gb(512, "MB") == 0.5
+    assert to_gb("1,5", "GB") == 1.5
+
+
+def test_account_masks_document() -> None:
+    acc = parse_account(body("user_info.json", "getUserInfo"))
+    assert acc.full_name == "Ana García López"
+    assert acc.document == "•••••000T"
+    assert parse_account(body("user_info.json", "getUserInfo"), reveal=True).document == "00000000T"
+
+
+def test_contracts_and_lines() -> None:
+    contracts = parse_contracts(body("contracts.json", "getUserContracts"))
+    assert len(contracts) == 2
+    kinds = [ln.kind for ln in contracts[0].lines]
+    assert kinds == ["mobile", "mobile", "fiber", "tv"]
+    assert contracts[1].is_prepaid is True
+    assert contracts[0].lines[1].unlimited is True
+
+
+def test_contracts_bad_shape() -> None:
+    with pytest.raises(ApiChanged):
+        parse_contracts({"weird": True})
+
+
+def test_usage_buckets_and_totals() -> None:
+    line = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    u = parse_usage(body("postpaid_mobile.json"), line, today=date(2026, 11, 27))
+    assert [b.kind for b in u.buckets] == ["product", "accumulated", "extra"]
+    assert u.buckets[0].remaining_gb == 31.4 and u.buckets[0].total_gb == 50
+    assert u.buckets[1].remaining_gb == 62.5
+    assert u.buckets[2].remaining_gb == 0.5  # 512 MB
+    assert u.remaining_gb == pytest.approx(94.4)
+    assert u.days_left == 3
+    assert u.extra_charges_eur["sms"] == 0.15
+    d = u.to_dict()
+    assert "raw" not in d and d["buckets"][0]["percent_left"] == 62.8
+
+
+def test_usage_unlimited() -> None:
+    line = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[1]
+    u = parse_usage(body("unlimited_mobile.json"), line)
+    assert u.unlimited is True and u.buckets == []
+
+
+def test_usage_rejects_unknown_shape() -> None:
+    line = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    with pytest.raises(ApiChanged):
+        parse_usage({"foo": 1}, line)
+
+
+def test_invoices_sorted_and_status() -> None:
+    inv = parse_invoices(body("invoices.json"))
+    assert inv[0].id == "F26-0011" and inv[0].status_label == "Pending"
+    assert inv[0].amount_eur == 38.5
+    assert inv[0].detail_urls
+    assert [i.date for i in inv] == sorted([i.date for i in inv], reverse=True)
+    assert inv[3].has_pdf is False
+
+
+def test_estimated() -> None:
+    est = parse_estimated(body("estimated_invoice.json"))
+    assert est.amount_eur == 36.75 and est.period_end == "2026-11-30"
+
+
+def test_services_merge() -> None:
+    svcs = parse_services(
+        ("services", body("services.json", "packageServicesStatus")),
+        ("commercialcallsblock", body("commercial_block.json")),
+        ("callsto118", body("calls118.json", "callsTo118NumberStatus")),
+    )
+    by_key = {s.key: s.active for s in svcs}
+    assert by_key["voicemail"] is True
+    assert by_key["callwaiting"] is False
+    assert by_key["callnotification"] is True
+    assert by_key["roaming"] is True
+    assert by_key["commercialcallsblock"] is True
+    assert by_key["callsto118"] is False
+
+
+def test_unwrap_result_items() -> None:
+    assert unwrap({"data": {"_result": {"items": [1, 2]}}}) == [1, 2]
+    assert unwrap({"data": {"_result": {"a": 1}}}) == {"a": 1}
+    assert unwrap({"data": [3]}) == [3]

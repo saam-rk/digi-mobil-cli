@@ -1,0 +1,63 @@
+{
+  "data": {
+    "getUserContracts": [
+      {
+        "id": "500001",
+        "alias": "Casa",
+        "contractNumber": "C-500001",
+        "status": "active",
+        "packages": [
+          {
+            "id": "9001",
+            "type": "2",
+            "msisdn": "600000001",
+            "alias": "Mi móvil",
+            "productName": "Combo 50 GB",
+            "frontendIds": "23",
+            "isPrepaid": false
+          },
+          {
+            "id": "9002",
+            "type": "2",
+            "msisdn": "600000002",
+            "alias": "Móvil de Leo",
+            "productName": "Ilimitado",
+            "frontendIds": "33",
+            "isPrepaid": false
+          },
+          {
+            "id": "9003",
+            "type": "1",
+            "productName": "Fibra 1 Gb",
+            "alias": null,
+            "packageType": "26",
+            "isPrepaid": false
+          },
+          {
+            "id": "9004",
+            "type": "7",
+            "productName": "DIGI TV Base",
+            "isPrepaid": false
+          }
+        ]
+      },
+      {
+        "id": "500002",
+        "alias": null,
+        "contractNumber": "C-500002",
+        "status": "active",
+        "packages": [
+          {
+            "id": "9101",
+            "type": "2",
+            "msisdn": "600000003",
+            "alias": "Tarjeta viajes",
+            "productName": "Prepago 10 GB",
+            "frontendIds": "21",
+            "isPrepaid": true
+          }
+        ]
+      }
+    ]
+  }
+}

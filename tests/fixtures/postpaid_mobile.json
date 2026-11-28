@@ -1,0 +1,64 @@
+{
+  "data": {
+    "productFrontendId": "23",
+    "startBillingPeriod": {
+      "day": 1,
+      "month": "11",
+      "year": 2026
+    },
+    "endBillingPeriod": {
+      "day": 30,
+      "month": "11",
+      "year": 2026
+    },
+    "subscriber": {
+      "balance": 0,
+      "isBlocked": false,
+      "creditLimit": null,
+      "additionalConsumption": {
+        "CALL": "0,00",
+        "SMS": "0,15",
+        "DATA": "0,00"
+      },
+      "gauge": {
+        "total": "125",
+        "product": {
+          "current": {
+            "amount": 31.4,
+            "percent": 63,
+            "unit": "GB"
+          },
+          "initial": {
+            "amount": 50,
+            "percent": 100,
+            "unit": "GB"
+          }
+        },
+        "rollovered": {
+          "current": {
+            "amount": "62,5",
+            "percent": 89,
+            "unit": "GB"
+          },
+          "initial": {
+            "amount": 70,
+            "percent": 100,
+            "unit": "GB"
+          }
+        },
+        "extra": {
+          "current": {
+            "amount": 512,
+            "percent": 50,
+            "unit": "MB"
+          },
+          "initial": {
+            "amount": 1,
+            "percent": 100,
+            "unit": "GB"
+          }
+        }
+      }
+    }
+  }
+}

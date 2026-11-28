@@ -1,0 +1,15 @@
+{
+  "data": {
+    "getLastInvoice": {
+      "id": "F26-0011",
+      "date": {
+        "day": 1,
+        "month": "11",
+        "year": 2026
+      },
+      "price": "38,50",
+      "status": "unpaid",
+      "url": "https://midigi-backend-es.digimobil.es/v2/invoices/F26-0011/pdf"
+    }
+  }
+}
