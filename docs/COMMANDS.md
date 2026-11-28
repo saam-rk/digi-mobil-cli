@@ -1,0 +1,91 @@
+# Command reference
+
+Global options, valid in any position (`digi --json usage` or `digi usage --json`):
+
+| Option | Effect |
+|--------|--------|
+| `--json`, `-j` | JSON output. It is the default when stdout is not a terminal (pipes, agents) |
+| `--pretty` | Force pretty output even when redirected |
+| `--plain` | No colors or box-drawing characters (also with `NO_COLOR=1`) |
+| `--raw` | Add DIGI's original response (`raw`) to the JSON |
+| `--verbose`, `-v` | Request log on stderr, with secrets redacted |
+| `--version`, `-V` | Version |
+
+`LINE` can be the number (`612345678`, `612 345 678`, `+34…`), the alias (`"My mobile"`), the package ID
+or the `#` shown by `digi lines`. If you omit it, `default_line` (`digi config`) or the first mobile line is used.
+
+---
+
+## Session
+
+| Command | What it does |
+|---------|--------------|
+| `digi auth login [--no-browser] [--uuid U] [--no-verify]` | Opens Mi DIGI in the browser, shows the guide and asks for the session with hidden input |
+| `digi auth import [--stdin \| --cookie TXT] [--uuid U] [--no-verify]` | Imports the `midigi` cookie, the Cookie header or a JWT |
+| `digi auth status` | Expiry, source and masked token, offline. Exits with 3 if it is not valid |
+| `digi auth logout` | Deletes the local session |
+
+## Account and lines
+
+| Command | What it does |
+|---------|--------------|
+| `digi home [--max-lines N]` | Summary: greeting, usage of your mobiles, other products and latest invoice |
+| `digi me [--reveal]` | Account details. The DNI is masked unless you pass `--reveal` |
+| `digi contracts` | Tree of contracts with their products |
+| `digi lines [--kind mobile\|fiber\|landline\|tv\|storage]` | Table of numbered lines |
+
+## Usage and invoices
+
+| Command | What it does |
+|---------|--------------|
+| `digi usage [LINE] [--all]` | Plan GB, rollover and extra, period, days left, out-of-plan spending and balance |
+| `digi invoices list [-c CONTRACT] [-n N] [--status paid\|unpaid]` | History with trend (sparkline) |
+| `digi invoices last [-c CONTRACT]` | Latest invoice |
+| `digi invoices next [-c CONTRACT]` | Estimated invoice |
+| `digi invoices download [INVOICE] [-c C] [-o DIR] [--details] [--overwrite]` | Downloads the PDF (the latest invoice by default) |
+| `digi recharges [LINE] [--days N] [--last]` | Prepaid top-ups |
+
+## Line
+
+| Command | What it does |
+|---------|--------------|
+| `digi services [LINE]` | Voicemail, call waiting, call notification, roaming, commercial blocking, 118xx |
+| `digi puk [LINE] [--reveal]` | PUK of the SIM, masked by default |
+| `digi fiber [LINE]` | Speed, status, address, router and Wi-Fi |
+| `digi notifications [-n N]` | Mi DIGI notifications |
+
+## Tools
+
+| Command | What it does |
+|---------|--------------|
+| `digi doctor` | Diagnostics of environment, session, permissions and connection. Exits with 1 if something fails |
+| `digi raw PATH [-p k=v]… [--uuid]` | Read-only GET to `/v2/PATH` (always JSON). Blocks login, payments and GETs with side effects |
+| `digi config show \| set KEY VALUE \| unset KEY` | `default_line`, `default_contract` |
+| `digi theme` | Palette and components |
+| `digi version` | Version and banner |
+
+## Examples
+
+```bash
+# How many GB do I have left? (for scripts)
+digi usage --json | jq '.remaining_gb'
+
+# Warn when less than 5 GB are left
+[ "$(digi usage -j | jq '.remaining_gb < 5')" = "true" ] && notify-send "DIGI" "Less than 5 GB left"
+
+# Download the PDF of the latest invoice to ~/Invoices/DIGI
+digi invoices download -o ~/Invoices/DIGI --details
+
+# Pending invoices across all contracts
+digi invoices list --status unpaid
+
+# Default line
+digi config set default_line 612345678
+```
+
+## Using it from agents (Claude Code, Codex…)
+
+- When there is no TTY, the output is JSON by default.
+- Errors go as JSON to **stderr** with a stable `code` and an `exit_code` (see `ARCHITECTURE.md`).
+- There are no write commands: an agent cannot change anything in your account.
+- To avoid touching disk: `DIGI_TOKEN` and `DIGI_UUID`.
