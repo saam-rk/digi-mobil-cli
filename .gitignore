@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets and personal data: NEVER in the repo
+session.json
+*.har
+captures/
+.env
+.env.*
+*.pdf
+
+# Editors
+.vscode/
+.idea/
+.DS_Store
