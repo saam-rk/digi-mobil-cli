@@ -1,0 +1,279 @@
+"""Import, store and load the Mi DIGI session.
+
+The CLI never logs in with a password (see docs/AUTHENTICATION.md): it reuses your browser session.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import os
+import stat
+import sys
+import time
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+from digi_cli import config
+from digi_cli.errors import AuthExpired, DigiError, NotAuthenticated, UsageError
+from digi_cli.redact import mask
+
+SESSION_COOKIE = "midigi"
+
+
+@dataclass
+class Session:
+    uuid: str
+    token: str = ""
+    cookies: dict[str, str] = field(default_factory=dict)
+    imported_at: str = ""
+    expires_at: str | None = None
+    source: str = "file"
+
+    # -- state -----------------------------------------------------------------
+    @property
+    def expires(self) -> datetime | None:
+        if self.expires_at:
+            with contextlib.suppress(ValueError):
+                return datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
+        return jwt_expiry(self.token)
+
+    @property
+    def is_expired(self) -> bool:
+        exp = self.expires
+        return bool(exp and exp <= datetime.now(timezone.utc))
+
+    def seconds_left(self) -> float | None:
+        exp = self.expires
+        return None if exp is None else (exp - datetime.now(timezone.utc)).total_seconds()
+
+    def cookie_header(self) -> str:
+        return "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+
+    def public_dict(self) -> dict[str, Any]:
+        """Safe representation for display: no full secrets."""
+        left = self.seconds_left()
+        return {
+            "logged_in": not self.is_expired,
+            "source": self.source,
+            "uuid": mask(self.uuid, 6),
+            "token": mask(self.token) if self.token else None,
+            "cookies": sorted(self.cookies),
+            "imported_at": self.imported_at or None,
+            "expires_at": self.expires.isoformat() if self.expires else None,
+            "expires_in_days": round(left / 86400, 1) if left is not None else None,
+        }
+
+
+# -- JWT (read-only claims, signature not verified) ---------------------------
+
+
+def jwt_claims(token: str) -> dict[str, Any]:
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        data = json.loads(base64.urlsafe_b64decode(payload.encode()))
+        return data if isinstance(data, dict) else {}
+    except (IndexError, ValueError, json.JSONDecodeError):
+        return {}
+
+
+def jwt_expiry(token: str) -> datetime | None:
+    exp = jwt_claims(token).get("exp") if token else None
+    if isinstance(exp, (int, float)):
+        return datetime.fromtimestamp(exp, tz=timezone.utc)
+    return None
+
+
+def looks_like_jwt(text: str) -> bool:
+    parts = text.split(".")
+    return len(parts) == 3 and parts[0].startswith("eyJ") and all(parts[:2])
+
+
+# -- import -----------------------------------------------------------------
+
+
+def parse_cookie_header(header: str) -> dict[str, str]:
+    header = header.strip()
+    if header.lower().startswith("cookie:"):
+        header = header.split(":", 1)[1]
+    cookies: dict[str, str] = {}
+    for part in header.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            if k.strip():
+                cookies[k.strip()] = v.strip()
+    return cookies
+
+
+def _parse_midigi_value(value: str) -> dict[str, Any] | None:
+    candidates = [value, unquote(value), unquote(unquote(value))]
+    for c in candidates:
+        c = c.strip().strip('"')
+        if c.startswith("{"):
+            with contextlib.suppress(json.JSONDecodeError):
+                data = json.loads(c)
+                if isinstance(data, dict):
+                    return data
+    return None
+
+
+def parse_import(text: str, uuid: str | None = None) -> Session:
+    """Accept the value of the ``midigi`` cookie, the full ``Cookie`` header or a bare JWT."""
+    text = (text or "").strip()
+    if not text:
+        raise UsageError("Nothing was pasted.", hint="Copy the `midigi` cookie from DevTools.")
+
+    cookies: dict[str, str] = {}
+    payload: dict[str, Any] | None = None
+
+    if looks_like_jwt(text):
+        if not uuid:
+            raise UsageError(
+                "You pasted a bare token: the uuid is missing.",
+                hint="Also pass --uuid, or paste the full `midigi` cookie (it includes both).",
+            )
+        payload = {"token": text, "uuid": uuid}
+    elif "midigi=" in text or text.lower().startswith("cookie:") or (";" in text and "=" in text):
+        cookies = parse_cookie_header(text)
+        raw = cookies.get(SESSION_COOKIE)
+        payload = _parse_midigi_value(raw) if raw else None
+        if payload is None and not uuid:
+            raise UsageError(
+                "The Cookie header does not contain a valid `midigi` cookie.",
+                hint="Make sure to copy it while signed in at midigi.digimobil.es.",
+            )
+        payload = payload or {"uuid": uuid, "token": ""}
+    else:
+        payload = _parse_midigi_value(text)
+        if payload is None:
+            raise UsageError(
+                "Unrecognized pasted format.",
+                hint="Paste the value of the `midigi` cookie, the full Cookie header or a JWT with --uuid.",
+            )
+        cookies[SESSION_COOKIE] = text if text.startswith("%") else _encode_cookie(payload)
+
+    uid = str(payload.get("uuid") or uuid or "").strip()
+    token = str(payload.get("token") or "").strip()
+    if not uid:
+        raise UsageError("The session does not include a `uuid`.", hint="Copy the cookie again while signed in.")
+    if not token and len(cookies) <= 1:
+        raise UsageError(
+            "The session does not include a token.",
+            hint="If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide).",
+        )
+    if token and not looks_like_jwt(token):
+        raise UsageError("The token is not in JWT format.")
+
+    exp = jwt_expiry(token)
+    session = Session(
+        uuid=uid,
+        token=token,
+        cookies=cookies,
+        imported_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        expires_at=exp.isoformat() if exp else None,
+    )
+    if session.is_expired:
+        raise AuthExpired("The session you pasted has already expired.")
+    return session
+
+
+def _encode_cookie(payload: dict[str, Any]) -> str:
+    from urllib.parse import quote
+
+    return quote(json.dumps(payload, separators=(",", ":")), safe="")
+
+
+# -- persistence ----------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _lock(path: Path, timeout: float = 5.0) -> Iterator[None]:
+    lock = path.with_suffix(".lock")
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(fd)
+            break
+        except FileExistsError:
+            # A lock older than 30 s belongs to a dead process.
+            with contextlib.suppress(OSError):
+                if time.time() - lock.stat().st_mtime > 30:
+                    lock.unlink()
+                    continue
+            if time.monotonic() > deadline:
+                raise DigiError("The session is locked by another digi process.") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            lock.unlink()
+
+
+def save(session: Session) -> Path:
+    path = config.session_path()
+    data = asdict(session)
+    data.pop("source", None)
+    with _lock(path):
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+        if sys.platform != "win32":
+            os.chmod(path, 0o600)
+    return path
+
+
+def load(required: bool = True) -> Session | None:
+    """Load the session: first from ``DIGI_TOKEN``/``DIGI_UUID``, then from the file."""
+    env_token = os.environ.get("DIGI_TOKEN")
+    if env_token:
+        env_uuid = os.environ.get("DIGI_UUID")
+        if not env_uuid:
+            raise UsageError("DIGI_TOKEN is set but DIGI_UUID is missing.")
+        cookies = parse_cookie_header(os.environ.get("DIGI_COOKIE", ""))
+        s = Session(uuid=env_uuid, token=env_token, cookies=cookies, source="env")
+        s.expires_at = s.expires.isoformat() if s.expires else None
+        return _check(s, required)
+
+    path = config.session_path()
+    if not path.exists():
+        if required:
+            raise NotAuthenticated()
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        s = Session(**{k: v for k, v in data.items() if k in Session.__dataclass_fields__})
+    except (OSError, json.JSONDecodeError, TypeError) as exc:
+        raise DigiError(f"Could not read the saved session ({path.name}).", hint="Run: digi auth login") from exc
+    return _check(s, required)
+
+
+def _check(s: Session, required: bool) -> Session:
+    if required and s.is_expired:
+        raise AuthExpired()
+    return s
+
+
+def delete() -> bool:
+    path = config.session_path()
+    if path.exists():
+        path.unlink()
+        return True
+    return False
+
+
+def file_is_private(path: Path) -> bool | None:
+    """True if only the owner can read it. None on Windows (not applicable)."""
+    if sys.platform == "win32" or not path.exists():
+        return None
+    mode = path.stat().st_mode
+    return not (mode & (stat.S_IRWXG | stat.S_IRWXO))
