@@ -1,0 +1,172 @@
+"""digi raw · digi doctor · digi config · digi theme · digi version"""
+
+from __future__ import annotations
+
+import platform
+import sys
+from typing import Any
+
+import typer
+
+from digi_cli import __version__, config, output, session
+from digi_cli.api import endpoints as ep
+from digi_cli.commands.common import client, fetch_contracts, guard
+from digi_cli.errors import DigiError, UsageError
+from digi_cli.ui import render_banner, render_config, render_doctor, render_theme
+
+config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
+
+
+@guard
+def raw(
+    path: str = typer.Argument(..., help="Path under /v2, e.g. getUserContracts or postpaid-mobiles/123."),
+    param: list[str] = typer.Option([], "--param", "-p", help="Query parameter key=value (repeatable)."),
+    with_uuid: bool = typer.Option(False, "--uuid", help="Add the session uuid as a parameter."),
+) -> None:
+    """Read-only GET to the API (for debugging). Blocks login, payments and GETs with side effects."""
+    if "://" in path or ".." in path:
+        raise UsageError("Pass only the relative path, without a host or '..'.")
+    if ep.is_blocked(path):
+        raise UsageError(
+            f"«{path}» is blocked in digi raw (login, payments, impersonation or side effects).",
+            hint="See docs/API.md → «Endpoints the CLI deliberately does not use».",
+        )
+    params: dict[str, Any] = {}
+    for p in param:
+        if "=" not in p:
+            raise UsageError(f"Parameter without '=': {p}")
+        k, v = p.split("=", 1)
+        params[k] = v
+    with client() as c, output.working():
+        if with_uuid:
+            params["uuid"] = c.uuid
+        data = c.get(path, params)
+    output.print_json(data)
+
+
+@guard
+def doctor() -> None:
+    """Diagnostics: environment, session, permissions and API connection."""
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, status: str, detail: str = "") -> None:
+        checks.append({"name": name, "status": status, "detail": detail})
+
+    add("Python", "ok" if sys.version_info >= (3, 10) else "fail", platform.python_version())
+    add("digimobil-cli", "ok", __version__)
+    try:
+        base = config.api_base()
+        add("API", "ok", base)
+    except DigiError as exc:
+        add("API", "fail", exc.message)
+        base = None
+    cdir = config.config_dir()
+    add("Configuration", "ok", str(cdir))
+
+    sess = None
+    try:
+        sess = session.load(required=False)
+    except DigiError as exc:
+        add("Session", "fail", exc.message)
+    if sess is None and not any(c["name"] == "Session" for c in checks):
+        add("Session", "fail", "no session · digi auth login")
+    elif sess is not None:
+        info = sess.public_dict()
+        if sess.is_expired:
+            add("Session", "fail", "expired · digi auth login")
+        else:
+            days = info.get("expires_in_days")
+            add("Session", "ok" if (days or 99) > 2 else "warn", f"expires in {days} days ({info['source']})")
+        private = session.file_is_private(config.session_path())
+        if private is False:
+            add("session.json permissions", "warn", "readable by other users · chmod 600")
+        elif private is True:
+            add("session.json permissions", "ok", "0600")
+        else:
+            add("session.json permissions", "skip", "not applicable on Windows")
+
+    if sess is not None and not sess.is_expired and base:
+        try:
+            with client() as c, output.working("Talking to DIGI…"):
+                contracts = fetch_contracts(c)
+            n = sum(len(ct.lines) for ct in contracts)
+            add("Connection", "ok", f"{len(contracts)} contract(s), {n} product(s)")
+            add(
+                "API shape",
+                "ok" if contracts else "warn",
+                "recognized" if contracts else "no contracts",
+            )
+        except DigiError as exc:
+            add("Connection", "fail", f"{exc.code}: {exc.message}")
+    else:
+        add("Connection", "skip", "no valid session")
+
+    output.emit(checks, render_doctor)
+    if any(c["status"] == "fail" for c in checks):
+        raise typer.Exit(1)
+
+
+@guard
+def theme() -> None:
+    """Show the palette and the visual components."""
+    if output.STATE.json:
+        from digi_cli.theme import PALETTE
+
+        output.print_json(PALETTE)
+        return
+    render_theme(output.console())
+
+
+@guard
+def version() -> None:
+    """CLI version."""
+    data = {
+        "name": "digimobil-cli",
+        "version": __version__,
+        "official": False,
+        "python": platform.python_version(),
+    }
+    output.emit(data, render_banner)
+
+
+# -- config ---------------------------------------------------------------------------
+
+
+@config_app.command("show")
+@guard
+def config_show() -> None:
+    """Show the settings."""
+    settings = {k: config.load_settings().get(k) for k in config.SETTINGS_KEYS}
+    output.emit({"settings": settings, "path": str(config.settings_path())}, render_config)
+
+
+@config_app.command("set")
+@guard
+def config_set(
+    key: str = typer.Argument(..., help="default_line | default_contract"), value: str = typer.Argument(...)
+) -> None:
+    """Set a setting, e.g.: digi config set default_line 612345678"""
+    key = key.replace("-", "_")
+    if key not in config.SETTINGS_KEYS:
+        raise UsageError(f"Unknown setting: {key}", hint="Available: " + ", ".join(config.SETTINGS_KEYS))
+    settings = config.load_settings()
+    settings[key] = value
+    config.save_settings(settings)
+    output.emit(
+        {"settings": {k: settings.get(k) for k in config.SETTINGS_KEYS}, "path": str(config.settings_path())},
+        render_config,
+    )
+
+
+@config_app.command("unset")
+@guard
+def config_unset(key: str = typer.Argument(...)) -> None:
+    """Remove a setting."""
+    key = key.replace("-", "_")
+    settings = config.load_settings()
+    settings.pop(key, None)
+    config.save_settings(settings)
+    output.emit(
+        {"settings": {k: settings.get(k) for k in config.SETTINGS_KEYS}, "path": str(config.settings_path())},
+        render_config,
+    )
