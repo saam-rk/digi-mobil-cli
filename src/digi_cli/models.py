@@ -1,0 +1,657 @@
+"""Normalizers: turn raw DIGI responses into stable structures.
+
+The real shape of the API is not documented (see docs/API.md). That is why every field is looked up
+under several aliases (``pick``) and nothing raises ``KeyError``: if something important is missing,
+``ApiChanged`` is raised.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timezone
+from typing import Any
+
+from digi_cli.errors import ApiChanged
+from digi_cli.redact import mask_document
+
+# -- utilities ----------------------------------------------------------------
+
+PACKAGE_KINDS = {"1": "fiber", "2": "mobile", "3": "landline", "6": "storage", "7": "tv"}
+KIND_LABELS = {
+    "mobile": "Mobile",
+    "fiber": "Fiber",
+    "landline": "Landline",
+    "tv": "TV",
+    "storage": "Storage",
+    "other": "Other",
+}
+UNLIMITED_FRONTEND_IDS = {"29", "30", "31", "32", "33"}
+INVOICE_STATUS = {
+    "paid": "Paid",
+    "unpaid": "Pending",
+    "partiallypayed": "Partially paid",
+    "partiallypaid": "Partially paid",
+    "nextpayment": "Upcoming",
+}
+
+
+def pick(data: Any, *keys: str, default: Any = None) -> Any:
+    """First non-empty value among several keys; supports dotted paths (``a.b.c``)."""
+    if not isinstance(data, dict):
+        return default
+    for key in keys:
+        cur: Any = data
+        for part in key.split("."):
+            if isinstance(cur, dict) and part in cur:
+                cur = cur[part]
+            else:
+                cur = None
+                break
+        if cur not in (None, "", [], {}):
+            return cur
+    return default
+
+
+def to_str(v: Any) -> str | None:
+    return None if v is None else str(v).strip() or None
+
+
+def parse_number(v: Any) -> float | None:
+    """``"12,50"`` → 12.5 · ``"1.234,56"`` → 1234.56 · ``"12.5"`` → 12.5 · ``7`` → 7.0"""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = re.sub(r"[^\d,.\-]", "", str(v))
+    if not s or s in "-.,":
+        return None
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def to_bool(v: Any) -> bool | None:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in {"1", "true", "si", "sí", "on", "active", "activo", "activated", "yes"}:
+            return True
+        if s in {"0", "false", "no", "off", "inactive", "inactivo", "deactivated"}:
+            return False
+    return None
+
+
+def parse_date(v: Any) -> date | None:
+    """Accepts ``{"day":1,"month":"11","year":2026}``, ISO, ``dd/mm/yyyy`` and timestamps."""
+    if v is None:
+        return None
+    if isinstance(v, dict):
+        try:
+            y, m, d = int(v.get("year")), int(v.get("month")), int(v.get("day") or 1)
+            return date(y, m, d)
+        except (TypeError, ValueError):
+            return None
+    if isinstance(v, (int, float)):
+        ts = v / 1000 if v > 10**11 else v
+        return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+    s = str(v).strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y%m%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
+def to_gb(amount: Any, unit: Any) -> float | None:
+    n = parse_number(amount)
+    if n is None:
+        return None
+    u = (str(unit or "GB")).strip().upper()
+    if u in {"MB", "MIB"}:
+        return round(n / 1024, 3)
+    if u in {"KB", "KIB"}:
+        return round(n / 1024 / 1024, 6)
+    if u in {"TB", "TIB"}:
+        return n * 1024
+    return n
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+class Model:
+    def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
+        out = asdict(self)  # type: ignore[call-overload]
+        if not include_raw:
+            _strip_raw(out)
+        return out
+
+
+def _strip_raw(obj: Any) -> None:
+    if isinstance(obj, dict):
+        obj.pop("raw", None)
+        for v in obj.values():
+            _strip_raw(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _strip_raw(v)
+
+
+# -- account ----------------------------------------------------------------------
+
+
+@dataclass
+class Account(Model):
+    client_id: str | None
+    name: str | None
+    last_name: str | None
+    username: str | None
+    email: str | None
+    phone_contact: str | None
+    document: str | None
+    is_titular: bool | None
+    commercial_communications: bool | None
+    raw: Any = None
+
+    @property
+    def full_name(self) -> str:
+        return " ".join(p for p in (self.name, self.last_name) if p) or (self.username or "")
+
+
+def parse_account(data: Any, reveal: bool = False) -> Account:
+    if not isinstance(data, dict):
+        raise ApiChanged("getUserInfo does not return an object.")
+    doc = to_str(pick(data, "documentNumber", "document", "nif"))
+    last = " ".join(p for p in (to_str(data.get("lastName1")), to_str(data.get("lastName2"))) if p) or to_str(
+        pick(data, "lastName", "surname")
+    )
+    return Account(
+        client_id=to_str(pick(data, "clientId", "id")),
+        name=to_str(pick(data, "name", "firstName")),
+        last_name=last,
+        username=to_str(pick(data, "userName", "username")),
+        email=to_str(pick(data, "email")),
+        phone_contact=to_str(pick(data, "phoneContact", "phoneNumber", "phone")),
+        document=doc if reveal else mask_document(doc),
+        is_titular=to_bool(data.get("isTitular")),
+        commercial_communications=to_bool(data.get("allowCommercialCommunication")),
+        raw=data,
+    )
+
+
+# -- contracts and lines ----------------------------------------------------------
+
+
+@dataclass
+class Line(Model):
+    id: str
+    contract_id: str | None
+    kind: str
+    kind_label: str
+    type_code: str | None
+    msisdn: str | None
+    alias: str | None
+    product: str | None
+    frontend_id: str | None
+    is_prepaid: bool
+    status: str | None
+    raw: Any = None
+
+    @property
+    def title(self) -> str:
+        return self.alias or self.product or self.kind_label
+
+    @property
+    def unlimited(self) -> bool:
+        return (self.frontend_id or "") in UNLIMITED_FRONTEND_IDS
+
+
+@dataclass
+class Contract(Model):
+    id: str
+    alias: str | None
+    number: str | None
+    status: str | None
+    is_prepaid: bool | None
+    lines: list[Line] = field(default_factory=list)
+    raw: Any = None
+
+    @property
+    def title(self) -> str:
+        return self.alias or (f"Contract {self.number}" if self.number else f"Contract {self.id}")
+
+
+def _kind(type_code: Any) -> str:
+    return PACKAGE_KINDS.get(str(type_code).strip() if type_code is not None else "", "other")
+
+
+def parse_line(p: dict[str, Any], contract_id: str | None = None) -> Line:
+    type_code = to_str(pick(p, "type", "packageTypeId", "familyType"))
+    kind = _kind(type_code)
+    msisdn = to_str(
+        pick(
+            p,
+            "msisdn",
+            "phoneNumber",
+            "phone",
+            "number",
+            "packageIdentifier",
+            "identifier",
+            "subscriber.msisdn",
+        )
+    )
+    if msisdn and kind != "mobile" and kind != "landline" and not msisdn.isdigit():
+        msisdn = None
+    return Line(
+        id=str(pick(p, "id", "packageId", "idPackage", default="")),
+        contract_id=to_str(pick(p, "contractId", "idContract", default=contract_id)),
+        kind=kind,
+        kind_label=KIND_LABELS[kind],
+        type_code=type_code,
+        msisdn=msisdn,
+        alias=to_str(pick(p, "alias", "packageAlias")),
+        product=to_str(pick(p, "productName", "name", "description", "product.name", "templateName", "tariffName")),
+        frontend_id=to_str(pick(p, "frontendIds", "productFrontendId", "frontendId")),
+        is_prepaid=bool(to_bool(pick(p, "isPrepaid", "prepaid")) or False),
+        status=to_str(pick(p, "status", "state")),
+        raw=p,
+    )
+
+
+def parse_contracts(data: Any) -> list[Contract]:
+    items = data if isinstance(data, list) else pick(data, "contracts", "items", default=None)
+    if not isinstance(items, list):
+        raise ApiChanged("getUserContracts does not return a list of contracts.")
+    contracts: list[Contract] = []
+    for c in items:
+        if not isinstance(c, dict):
+            continue
+        cid = str(pick(c, "id", "contractId", "idContract", default=""))
+        pkgs = pick(c, "packages", "packagesList", default=[]) or []
+        lines = [parse_line(p, cid) for p in pkgs if isinstance(p, dict)]
+        prepaid = to_bool(pick(c, "isPrepaid", "prepaid"))
+        if prepaid is None and lines:
+            prepaid = all(line.is_prepaid for line in lines)
+        contracts.append(
+            Contract(
+                id=cid,
+                alias=to_str(pick(c, "alias", "contractAlias")),
+                number=to_str(pick(c, "contractNumber", "number", "code", "contractCode")),
+                status=to_str(pick(c, "status", "state")),
+                is_prepaid=prepaid,
+                lines=lines,
+                raw=c,
+            )
+        )
+    return contracts
+
+
+def parse_packages(data: Any, contract_id: str) -> list[Line]:
+    items = data if isinstance(data, list) else pick(data, "packages", "items", default=[])
+    if not isinstance(items, list):
+        raise ApiChanged("getUserPackagesByContract does not return a list.")
+    return [parse_line(p, contract_id) for p in items if isinstance(p, dict)]
+
+
+# -- usage -----------------------------------------------------------------------
+
+
+@dataclass
+class Bucket(Model):
+    kind: str  # product | accumulated | extra
+    label: str
+    remaining_gb: float
+    total_gb: float
+    unit: str = "GB"
+
+    @property
+    def percent_left(self) -> float:
+        return 0.0 if self.total_gb <= 0 else max(0.0, min(100.0, self.remaining_gb / self.total_gb * 100))
+
+    def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
+        d = super().to_dict(include_raw)
+        d["percent_left"] = round(self.percent_left, 1)
+        d["used_gb"] = round(max(self.total_gb - self.remaining_gb, 0), 3)
+        return d
+
+
+@dataclass
+class Usage(Model):
+    line: Line
+    unlimited: bool
+    buckets: list[Bucket]
+    remaining_gb: float
+    total_gb: float
+    billing_start: str | None
+    billing_end: str | None
+    days_left: int | None
+    balance_eur: float | None
+    is_blocked: bool | None
+    extra_charges_eur: dict[str, float]
+    fetched_at: str
+    raw: Any = None
+
+    def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
+        d = super().to_dict(include_raw)
+        d["buckets"] = [b.to_dict(include_raw) for b in self.buckets]
+        d["line"] = self.line.to_dict(include_raw)
+        return d
+
+
+BUCKET_LABELS = {"product": "Plan", "accumulated": "Rollover", "extra": "Extra"}
+
+
+def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
+    node = gauge.get(key)
+    if not isinstance(node, dict):
+        return None
+    cur = node.get("current") or {}
+    ini = node.get("initial") or {}
+    total = to_gb(ini.get("amount"), ini.get("unit"))
+    if not total or total <= 0:
+        return None
+    remaining = to_gb(cur.get("amount"), cur.get("unit") or ini.get("unit")) or 0.0
+    return Bucket(kind=kind, label=BUCKET_LABELS[kind], remaining_gb=round(remaining, 3), total_gb=round(total, 3))
+
+
+def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
+    if not isinstance(data, dict):
+        raise ApiChanged("The mobile line detail is not an object.")
+    subscriber = data.get("subscriber") if isinstance(data.get("subscriber"), dict) else {}
+    gauge = subscriber.get("gauge") if isinstance(subscriber.get("gauge"), dict) else None
+    if gauge is None and "subscriber" not in data and "gauge" not in data:
+        raise ApiChanged("The line detail does not include `subscriber.gauge`.")
+    gauge = gauge or (data.get("gauge") if isinstance(data.get("gauge"), dict) else {})
+
+    buckets = [
+        b
+        for b in (
+            _bucket(gauge, "product", "product"),
+            _bucket(gauge, "rollovered", "accumulated"),
+            _bucket(gauge, "extra", "extra"),
+        )
+        if b
+    ]
+    frontend = to_str(pick(data, "productFrontendId", "frontendId")) or line.frontend_id
+    unlimited = (frontend or "") in UNLIMITED_FRONTEND_IDS
+
+    start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
+    end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    today = today or date.today()
+    days_left = (end - today).days if end else None
+    if days_left is not None:
+        days_left = max(days_left, 0)
+
+    extra_charges: dict[str, float] = {}
+    add = subscriber.get("additionalConsumption")
+    if isinstance(add, dict):
+        for k, v in add.items():
+            n = parse_number(v)
+            if n is not None:
+                extra_charges[str(k).lower()] = n
+
+    if line.frontend_id is None and frontend:
+        line.frontend_id = frontend
+
+    return Usage(
+        line=line,
+        unlimited=unlimited,
+        buckets=buckets,
+        remaining_gb=round(sum(b.remaining_gb for b in buckets), 3),
+        total_gb=round(sum(b.total_gb for b in buckets), 3),
+        billing_start=_iso(start),
+        billing_end=_iso(end),
+        days_left=days_left,
+        balance_eur=parse_number(subscriber.get("balance")),
+        is_blocked=to_bool(subscriber.get("isBlocked")),
+        extra_charges_eur=extra_charges,
+        fetched_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        raw=data,
+    )
+
+
+# -- invoices ------------------------------------------------------------------------
+
+
+@dataclass
+class Invoice(Model):
+    id: str | None
+    date: str | None
+    amount_eur: float | None
+    status: str | None
+    status_label: str
+    has_pdf: bool
+    url: str | None = None
+    detail_urls: list[str] = field(default_factory=list)
+    raw: Any = None
+
+
+def parse_invoice(inv: dict[str, Any]) -> Invoice:
+    status = to_str(pick(inv, "status", "state"))
+    url = to_str(pick(inv, "url", "pdfUrl", "downloadUrl"))
+    details = [
+        d.get("url") for d in (inv.get("details") or []) if isinstance(d, dict) and isinstance(d.get("url"), str)
+    ]
+    return Invoice(
+        id=to_str(pick(inv, "id", "invoiceId", "number", "invoiceNumber")),
+        date=_iso(parse_date(pick(inv, "date", "invoiceDate", "issueDate"))),
+        amount_eur=parse_number(pick(inv, "price", "amount", "total", "totalAmount", "importe")),
+        status=status,
+        status_label=INVOICE_STATUS.get((status or "").lower(), status or "—"),
+        has_pdf=bool(url),
+        url=url,
+        detail_urls=details,
+        raw=inv,
+    )
+
+
+def parse_invoices(data: Any) -> list[Invoice]:
+    items = data if isinstance(data, list) else pick(data, "invoices", "items", default=None)
+    if items is None:
+        if isinstance(data, dict) and not data:
+            return []
+        raise ApiChanged("The invoice list does not have the expected shape.")
+    out = [parse_invoice(i) for i in items if isinstance(i, dict)]
+    out.sort(key=lambda i: i.date or "", reverse=True)
+    return out
+
+
+@dataclass
+class EstimatedInvoice(Model):
+    amount_eur: float | None
+    period_start: str | None
+    period_end: str | None
+    issue_date: str | None
+    raw: Any = None
+
+
+def parse_estimated(data: Any) -> EstimatedInvoice:
+    if not isinstance(data, dict):
+        raise ApiChanged("The estimated invoice is not an object.")
+    return EstimatedInvoice(
+        amount_eur=parse_number(pick(data, "amount", "price", "total", "estimatedAmount", "totalAmount")),
+        period_start=_iso(parse_date(pick(data, "startDate", "periodStart", "startBillingPeriod"))),
+        period_end=_iso(parse_date(pick(data, "endDate", "periodEnd", "endBillingPeriod"))),
+        issue_date=_iso(parse_date(pick(data, "date", "issueDate", "invoiceDate"))),
+        raw=data,
+    )
+
+
+# -- top-ups ------------------------------------------------------------------------
+
+
+@dataclass
+class Recharge(Model):
+    date: str | None
+    amount_eur: float | None
+    msisdn: str | None
+    method: str | None
+    raw: Any = None
+
+
+def parse_recharges(data: Any) -> list[Recharge]:
+    if isinstance(data, dict):
+        items = pick(data, "items", "recharges", "topups", "history", default=None)
+        if items is None:
+            items = [data] if data else []
+    elif isinstance(data, list):
+        items = data
+    else:
+        raise ApiChanged("The top-ups do not have the expected shape.")
+    out = []
+    for r in items:
+        if not isinstance(r, dict):
+            continue
+        out.append(
+            Recharge(
+                date=_iso(parse_date(pick(r, "date", "rechargeDate", "topupDate", "createdAt"))),
+                amount_eur=parse_number(pick(r, "amount", "price", "value", "importe")),
+                msisdn=to_str(pick(r, "msisdn", "phoneNumber")),
+                method=to_str(pick(r, "method", "channel", "type", "paymentMethod")),
+                raw=r,
+            )
+        )
+    out.sort(key=lambda x: x.date or "", reverse=True)
+    return out
+
+
+# -- services ------------------------------------------------------------------------
+
+SERVICE_LABELS = {
+    "voicemail": "Voicemail",
+    "callwaiting": "Call waiting",
+    "callswaiting": "Call waiting",
+    "callnotification": "Missed-call notification",
+    "callsnotification": "Missed-call notification",
+    "roaming": "Roaming",
+    "premium": "Premium services",
+    "premiumsms": "Premium SMS",
+    "commercialcallsblock": "Commercial call blocking",
+    "callsto118": "Calls to 118xx",
+    "international": "International calls",
+}
+
+
+@dataclass
+class Service(Model):
+    key: str
+    label: str
+    active: bool | None
+    raw: Any = None
+
+
+def parse_services(*sources: tuple[str, Any]) -> list[Service]:
+    """Each source is (prefix, data). Booleans, or dicts with ``active``/``status``, become a Service."""
+    out: list[Service] = []
+    seen: set[str] = set()
+    for prefix, data in sources:
+        if data is None:
+            continue
+        if not isinstance(data, dict):
+            b = to_bool(data)
+            if b is not None and prefix not in seen:
+                out.append(Service(prefix, SERVICE_LABELS.get(prefix, prefix), b, data))
+                seen.add(prefix)
+            continue
+        for k, v in data.items():
+            value = v
+            if isinstance(v, dict):
+                value = pick(v, "active", "status", "enabled", "value", "block")
+            b = to_bool(value)
+            if b is None:
+                continue
+            norm = re.sub(r"(status|active|enabled)$", "", k.lower()).replace("_", "")
+            key = prefix if norm in {"", "block", "isblocked", "blocked"} else norm
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(Service(key, SERVICE_LABELS.get(key, k), b, v))
+    return out
+
+
+# -- fiber ----------------------------------------------------------------------------
+
+
+@dataclass
+class Fiber(Model):
+    line: Line
+    speed: str | None
+    address: str | None
+    status: str | None
+    router_model: str | None
+    router_serial: str | None
+    wifi_ssid: str | None
+    extras: dict[str, Any] = field(default_factory=dict)
+    raw: Any = None
+
+    def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
+        d = super().to_dict(include_raw)
+        d["line"] = self.line.to_dict(include_raw)
+        return d
+
+
+def parse_fiber(details: Any, router: Any, line: Line) -> Fiber:
+    details = details if isinstance(details, dict) else {}
+    router = router if isinstance(router, dict) else {}
+    speed = to_str(pick(details, "speed", "productSpeed", "bandwidth", "downloadSpeed", "product.speed"))
+    if speed and speed.isdigit():
+        speed = f"{speed} Mb"
+    return Fiber(
+        line=line,
+        speed=speed,
+        address=to_str(pick(details, "address", "installationAddress", "fullAddress")),
+        status=to_str(pick(details, "status", "state", "serviceStatus")),
+        router_model=to_str(pick(router, "model", "routerModel", "name", "device.model")),
+        router_serial=to_str(pick(router, "serialNumber", "serial", "sn")),
+        wifi_ssid=to_str(pick(router, "ssid", "wifi.ssid", "wifiName")),
+        extras={k: v for k, v in details.items() if isinstance(v, (str, int, float, bool)) and k not in {"id"}},
+        raw={"details": details, "router": router},
+    )
+
+
+# -- notifications ------------------------------------------------------------------
+
+
+@dataclass
+class Notification(Model):
+    id: str | None
+    date: str | None
+    title: str | None
+    body: str | None
+    read: bool | None
+    raw: Any = None
+
+
+def parse_notifications(data: Any) -> list[Notification]:
+    items = data if isinstance(data, list) else pick(data, "list", "items", "notifications", default=[])
+    if not isinstance(items, list):
+        raise ApiChanged("The notifications do not have the expected shape.")
+    out = []
+    for n in items:
+        if not isinstance(n, dict):
+            continue
+        out.append(
+            Notification(
+                id=to_str(pick(n, "id", "notificationDetailId")),
+                date=_iso(parse_date(pick(n, "date", "createdAt", "created_at", "sentAt"))),
+                title=to_str(pick(n, "title", "subject", "name")),
+                body=to_str(pick(n, "body", "message", "text", "description")),
+                read=to_bool(pick(n, "isRead", "read")),
+                raw=n,
+            )
+        )
+    return out
