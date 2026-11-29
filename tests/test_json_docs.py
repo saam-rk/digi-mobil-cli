@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from conftest import make_jwt, midigi_cookie
 from digi_cli.cli import app
 
 DOC = Path(__file__).parent.parent / "docs" / "JSON.md"
@@ -64,6 +65,19 @@ def test_every_emitted_field_is_documented(fake, logged_in, args: list[str]) -> 
     assert result.exit_code == 0, result.stderr
     missing = keys(json.loads(result.stdout)) - documented_names()
     assert not missing, f"`digi {' '.join(args)}` emits fields missing from docs/JSON.md: {sorted(missing)}"
+
+
+@pytest.mark.parametrize("args", [["auth", "login", "--no-browser"], ["auth", "import", "--stdin"], ["auth", "logout"]])
+def test_session_command_fields_are_documented(fake, args: list[str]) -> None:
+    result = CliRunner().invoke(app, ["--json", *args], input=midigi_cookie(make_jwt()))
+    assert result.exit_code == 0, result.stderr
+    assert not keys(json.loads(result.stdout)) - documented_names()
+
+
+def test_download_fields_are_documented(fake, logged_in, tmp_path: Path) -> None:
+    result = CliRunner().invoke(app, ["--json", "invoices", "download", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.stderr
+    assert not keys(json.loads(result.stdout)) - documented_names()
 
 
 def test_error_fields_are_documented(fake) -> None:

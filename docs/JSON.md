@@ -14,15 +14,16 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 - Dates are ISO strings: `YYYY-MM-DD` for days, `YYYY-MM-DDTHH:MM:SS+00:00` for timestamps (UTC).
 - Money is a number in euros (`*_eur`). Data is a number in GB (`*_gb`; MB and KB are converted).
 - Masked values (DNI/NIE, PUK, uuid, token) start with `•` characters and keep only the last digits.
-- `--raw` adds a `raw` field with DIGI's original response to every object. It keeps the shape of the response
-  but, like the `--verbose` log, replaces secrets and personal data (DNI, email, PUK, uuid, tokens) with
-  `«redacted»`. Phone numbers stay, as in the normal output.
+- `--raw` includes the source data in models that have a `raw` field. Recognized sensitive fields (such as
+  `documentNumber`, `email`, `puk`, `uuid` and `token`) are replaced with `«redacted»`, even when the field holds
+  a whole object. The rest is not anonymized: names, addresses and phone numbers may remain.
 - The normalizers were built against synthetic responses and will be adjusted with real accounts (see
   `ROADMAP.md`, 0.2). Expect new fields; this file and its test change with them.
 
 ## Errors
 
-On failure, stdout is empty, the exit code is non-zero and stderr carries one line. Two exceptions report
+For errors raised by a command, stdout is empty, the exit code is non-zero and stderr carries one JSON line.
+Argument-parser errors (such as unknown options or out-of-range values) instead print usage text on stderr (exit 2). Two exceptions report
 through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_in": false}`) and `digi doctor`
 (exit 1, its list of checks).
 
@@ -106,7 +107,8 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
   "unlimited": false,
   "buckets": [
     { "kind": "product", "label": "Plan", "remaining_gb": 31.4, "total_gb": 50.0, "unit": "GB", "percent_left": 62.8, "used_gb": 18.6 },
-    { "kind": "accumulated", "label": "Rollover", "remaining_gb": 62.5, "total_gb": 70.0, "unit": "GB", "percent_left": 89.3, "used_gb": 7.5 }
+    { "kind": "accumulated", "label": "Rollover", "remaining_gb": 62.5, "total_gb": 70.0, "unit": "GB", "percent_left": 89.3, "used_gb": 7.5 },
+    { "kind": "extra", "label": "Extra", "remaining_gb": 0.5, "total_gb": 1.0, "unit": "GB", "percent_left": 50.0, "used_gb": 0.5 }
   ],
   "remaining_gb": 94.4,
   "total_gb": 121.0,
@@ -127,7 +129,7 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
 | `buckets` | [Bucket] | Data allowances. Empty on unlimited plans |
 | `remaining_gb` | number | GB left, adding up **all** buckets (plan + rollover + extra) |
 | `total_gb` | number | Total GB of all buckets |
-| `billing_start` | string \| null | First day of the current billing period. `null` on prepaid lines |
+| `billing_start` | string \| null | First day of the current billing period. May be `null` on prepaid lines |
 | `billing_end` | string \| null | Last day of the current billing period. On prepaid lines, the day the current bundle ends (`estimatedTerminationDate`) |
 | `days_left` | int \| null | Days until `billing_end` (0 on the last day) |
 | `balance_eur` | number \| null | Balance (prepaid) |
@@ -186,7 +188,7 @@ points to a product of another kind fails with exit 2: `digi usage 3` on a fiber
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `contract` | Contract | The contract queried (the first postpaid one by default) |
+| `contract` | Contract | The contract queried (the configured `default_contract`, otherwise the first postpaid one) |
 | `invoices` | [Invoice] | Newest first. `--status unpaid` keeps the pending ones |
 
 ### `digi invoices last` → object
@@ -269,7 +271,8 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 
 ### `digi auth status` → object
 
-Offline: it does not contact DIGI. Exit 3 if there is no valid session.
+Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
+A successful offline check does not prove DIGI will accept the token or cookies.
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -293,6 +296,8 @@ fails.
 
 | Command | Output |
 |---------|--------|
+| `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI) and `saved_to` (local session path) |
+| `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
 | `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract"}, "path"}` |
 | `digi version` | `{"name", "version", "official", "python"}` |
 | `digi` (no command) | `{"name", "version", "help"}` |

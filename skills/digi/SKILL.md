@@ -6,12 +6,12 @@ description: Answer questions about the user's own DIGI Mobil Spain account (Mi 
 # DIGI Mobil (`digi` CLI)
 
 `digi` reads the user's Mi DIGI customer area. It is unofficial and **read-only**: no command changes anything
-in the account. When it runs without a terminal (as it does here) every command prints JSON on stdout and errors
+in the account. When it runs without a terminal (as it does here) the account commands print JSON results on stdout and API errors
 as JSON on stderr, so `--json` is optional, but pass `-j` anyway so the output never depends on the environment.
 
 ## Pick the narrowest command
 
-Every command makes real requests to DIGI. Run the one that answers the question, once. Do not poll and do not
+Account queries make real requests to DIGI. Run the one that answers the question, once. Do not poll and do not
 run `digi home` just to answer one thing.
 
 | Question | Command | Read |
@@ -30,7 +30,7 @@ run `digi home` just to answer one thing.
 | Fiber speed, router, Wi-Fi name | `digi fiber -j` | `speed`, `router_model`, `wifi_ssid` |
 | Notifications | `digi notifications -n 10 -j` | `[].title`, `date`, `read` |
 | Overview of everything | `digi home -j` | `usage[]`, `last_invoices[]`, `warnings[]` |
-| Is the session valid? (offline) | `digi auth status -j` | `logged_in`, `expires_in_days` |
+| Is a session configured? (offline; cannot verify server validity) | `digi auth status -j` | `logged_in`, `expires_in_days` |
 | Something is wrong | `digi doctor -j` | `[].status` = `fail` |
 
 ## Reading the usage answer
@@ -61,13 +61,14 @@ run `digi home` just to answer one thing.
   or the ID: they never match the wrong line. The `#` from `digi lines` counts every product,
   including fiber and TV; a selector that points to another kind of product fails with exit 2.
 - A selector that matches several lines fails with exit 2 and lists them in the message.
-- Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, the first postpaid
-  contract is used. Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
+- Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, `default_contract` is used if set, otherwise the first postpaid
+  contract. Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
 
 ## Errors
 
-Failures print nothing on stdout, exit non-zero and put
-`{"error": {"code", "message", "exit_code", "hint"}}` on stderr. Relay `message` and `hint`.
+Command errors print nothing on stdout, exit non-zero and put `error.code`, `error.message`, `error.exit_code`
+and sometimes `error.hint` on stderr as JSON. Relay the message and any hint. Invalid flags, missing arguments
+and invalid option values can instead produce plain usage text on stderr (exit 2).
 Two exceptions answer on stdout: `digi auth status` exits 3 with `{"logged_in": false}` when there is no valid
 session, and `digi doctor` exits 1 with its checks when one fails (look for `status: "fail"`).
 
@@ -90,7 +91,7 @@ digimobil-cli folder; do not try to install it yourself.
   ask the user to paste a cookie or token into the chat. Signing in is something the user does in a terminal.
 - Do not use `--reveal`, `--raw` or `digi raw` unless the user explicitly asks. `--reveal` shows the full DNI or
   PUK. `--raw` and `digi raw` return DIGI's original responses for debugging: secrets are `«redacted»`, but
-  they are long and add nothing to a normal answer.
+  names, phone numbers, addresses and other identifying data can remain. Do not share a raw dump as anonymized.
 - Show the PUK only if the user asks for it, and then with `digi puk LINE --reveal -j`.
 - `digi invoices download` writes PDFs to disk. Run it only when the user asks for the file, with an explicit
   folder: `digi invoices download -o DIR -j`. It never overwrites an existing file unless you pass `--overwrite`.
