@@ -330,7 +330,7 @@ def test_auth_login_without_consent_opens_no_window_and_falls_back_to_paste(fake
     assert r.exit_code == 0, r.stderr
     assert _prompted_json(r.stdout)["method"] == "paste"
     assert not window.opened.is_set()
-    assert opened == [config.WEB_LOGIN_URL]  # the usual browser, as before, for the manual copy
+    assert opened == []  # declining must not launch the usual browser either
 
 
 def test_auth_login_failure_keeps_the_previous_session(fake, monkeypatch) -> None:

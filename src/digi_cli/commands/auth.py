@@ -18,7 +18,7 @@ from digi_cli.ui import card, render_auth_status
 
 app = typer.Typer(help="Mi DIGI session: browser sign-in, import, status and logout.", no_args_is_help=True)
 
-GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser (it opens now, unless --no-browser).
+GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser: https://midigi.digimobil.es/login.
 [bold]2.[/] Open DevTools with [digi.accent]F12[/].
 [bold]3.[/] Copy the session (recommended: the full Cookie header):
    [digi.accent]B[/]  Network → reload → a GET request to midigi-backend-es → Request Headers → [bold]cookie[/]
@@ -161,6 +161,7 @@ def login_(
             if _consent(exe, timeout):
                 _browser_flow(exe, timeout)
                 return
+            no_browser = True
             output.note("No window opened. Paste the session instead (Ctrl+C to quit).")
     if not output.STATE.json:
         output.err_console().print(card(Text.from_markup(GUIDE), "Sign in to Mi DIGI"))

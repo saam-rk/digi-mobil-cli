@@ -17,7 +17,7 @@ import pytest
 
 from conftest import UUID, FakeWindow, cdp_cookie, make_jwt, midigi_cookie, signed_in_cookies
 from digi_cli import browser, config, login
-from digi_cli.errors import AuthExpired, Blocked, NetworkError
+from digi_cli.errors import AuthExpired, Blocked, NetworkError, UsageError
 
 API_HOST = "midigi-backend-es.digimobil.es"
 
@@ -68,6 +68,14 @@ def test_only_digi_cookies_that_reach_the_api_are_kept() -> None:
         cdp_cookie("suffix", "x", domain="digimobil.es.example.com"),
     ]
     assert login.digi_cookies(cookies, API_HOST) == {"midigi": midigi_cookie(token), "sid": "api"}
+
+
+def test_host_only_parent_and_unrelated_sibling_cookies_are_not_imported() -> None:
+    cookies = [
+        cdp_cookie("host_only", "x", domain="digimobil.es"),
+        cdp_cookie("midigi", "x", domain="other.digimobil.es"),
+    ]
+    assert login.digi_cookies(cookies, API_HOST) == {}
 
 
 def test_the_exact_host_cookie_wins_and_midigi_is_kept_from_the_website() -> None:
@@ -199,7 +207,7 @@ def test_cancel_before_and_during_verification() -> None:
     window = FakeWindow([signed_in_cookies(make_jwt())])
     with pytest.raises(login.LoginCancelled):
         run(window, lambda s: "Ana", cancel=cancel)
-    assert window.polls == 0
+    assert not window.opened.is_set() and window.polls == 0
 
     cancel = threading.Event()
 
@@ -209,6 +217,28 @@ def test_cancel_before_and_during_verification() -> None:
 
     with pytest.raises(login.LoginCancelled):
         run(FakeWindow([signed_in_cookies(make_jwt())]), verify, cancel=cancel)
+
+
+def test_verification_cannot_succeed_after_closure_or_timeout() -> None:
+    clock = Clock()
+    window = FakeWindow([signed_in_cookies(make_jwt())])
+
+    def late(sess: Any) -> str:
+        clock.now += 150
+        return "Ana"
+
+    with pytest.raises(login.LoginTimeout):
+        run(window, late, clock=clock)
+    with pytest.raises(login.LoginCancelled):
+        run(FakeWindow(window.frames, open_for=1), lambda s: "Ana")
+
+
+def test_browser_verification_requires_a_digi_https_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config, "api_base", lambda: "https://example.invalid")
+    window = FakeWindow()
+    with pytest.raises(UsageError, match="HTTPS DIGI API"):
+        run(window, lambda s: None)
+    assert not window.opened.is_set()
 
 
 def test_no_browser_found(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,6 +481,20 @@ def test_window_that_never_starts_cleans_up(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(browser.BrowserUnavailable, match="could not be followed"):
         browser.BrowserWindow(Path("chrome"), config.WEB_LOGIN_URL)
     assert created and not created[0].exists()
+
+
+def test_startup_failure_warns_if_the_profile_remains(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    proc = FakeProcess()
+    proc.returncode = 1
+    monkeypatch.setattr(browser, "_spawn", lambda args: proc)
+    monkeypatch.setattr(browser, "_remove_profile", lambda path: False)
+    statuses: list[str] = []
+    with pytest.raises(browser.BrowserUnavailable):
+        login.browser_login(
+            lambda s: None, cancel=threading.Event(), executable=Path("chrome"), on_status=statuses.append
+        )
+    (profile,) = tmp_path.glob(browser.PROFILE_PREFIX + "*")
+    assert any(s.startswith("warning:") and str(profile) in s for s in statuses)
 
 
 def test_stale_profiles_are_swept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

@@ -111,12 +111,19 @@ def digi_cookies(cookies: list[dict[str, Any]], api_host: str) -> dict[str, str]
     # Less specific domains first, so a cookie set for the exact host wins over the same name on the parent.
     ours.sort(key=lambda c: len(str(c.get("domain") or "").lstrip(".")))
     picked: dict[str, str] = {}
+
+    def reaches(host: str, cookie: dict[str, Any]) -> bool:
+        domain = str(cookie["domain"]).lower()
+        # Chromium prefixes domain cookies with a dot. Without it, the cookie is host-only.
+        return host == domain or (domain.startswith(".") and _domain_matches(host, domain))
+
     for c in ours:
-        if _domain_matches(api_host, str(c.get("domain") or "")):
+        if reaches(api_host, c):
             picked[c["name"]] = c["value"]
     if session.SESSION_COOKIE not in picked:
+        web_host = urlparse(config.WEB_LOGIN_URL).hostname or ""
         for c in ours:
-            if c["name"] == session.SESSION_COOKIE:
+            if c["name"] == session.SESSION_COOKIE and reaches(web_host, c):
                 picked[c["name"]] = c["value"]
     return picked
 
@@ -159,12 +166,20 @@ def browser_login(
     if exe is None:
         raise browser.BrowserUnavailable()
     factory = open_window or browser.open_window
-    api_host = (urlparse(config.api_base()).hostname or "").lower()
+    api = urlparse(config.api_base())
+    api_host = (api.hostname or "").lower()
+    if api.scheme != "https" or not _domain_matches(api_host, config.ALLOWED_DOMAIN):
+        # A developer override for manual imports must not redirect credentials from a live sign-in.
+        raise UsageError("Browser sign-in can only verify the session with an HTTPS DIGI API.")
     name = browser.browser_name(exe)
 
+    if cancel.is_set():
+        raise LoginCancelled()
+    deadline = clock() + timeout
     on_status(f"Opening Mi DIGI in a new {name} window…")
     window_cm = factory(exe, config.WEB_LOGIN_URL)
     window: Window | None = None
+    leftover: Path | None = None
     try:
         with window_cm as window:
             try:
@@ -172,7 +187,7 @@ def browser_login(
                     window,
                     verify,
                     cancel=cancel,
-                    deadline=clock() + timeout,
+                    deadline=deadline,
                     api_host=api_host,
                     on_status=on_status,
                     browser_label=name,
@@ -185,10 +200,14 @@ def browser_login(
                 on_status("Session verified. Closing the sign-in window…")
             except browser.WindowClosed as exc:
                 raise LoginCancelled("The browser window was closed before the sign-in finished.") from exc
+    except browser.BrowserUnavailable as exc:
+        leftover = exc.leftover  # start-up can fail before the context manager yields a window
+        raise
     finally:
-        # Whatever the outcome: a profile left on disk may hold a live Mi DIGI session.
-        if window is not None and window.leftover is not None:
-            on_status(f"warning: could not delete the temporary browser profile, delete it yourself: {window.leftover}")
+        if window is not None:
+            leftover = window.leftover
+        if leftover is not None:
+            on_status(f"warning: could not delete the temporary browser profile, delete it yourself: {leftover}")
     return result
 
 
@@ -255,8 +274,10 @@ def _wait_for_session(
             last_error = exc
             on_status("Could not reach DIGI to check the session; trying again…")
         else:
-            if cancel.is_set():
+            if cancel.is_set() or not window.is_open():
                 raise LoginCancelled()
+            if clock() >= deadline:
+                raise LoginTimeout("Time is up: the session check did not finish before the sign-in timeout.")
             return LoginResult(sess, name, "browser")
         if checks >= max_verifications:
             if isinstance(last_error, NetworkError):

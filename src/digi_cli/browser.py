@@ -57,7 +57,8 @@ class BrowserUnavailable(DigiError):
     code = "browser_unavailable"
     exit_code = 1
 
-    def __init__(self, message: str = "No supported browser was found.", **kw: Any):
+    def __init__(self, message: str = "No supported browser was found.", *, leftover: Path | None = None, **kw: Any):
+        self.leftover = leftover
         kw.setdefault(
             "hint",
             "Install Chrome, Edge or Chromium, set DIGI_BROWSER to its executable, "
@@ -298,16 +299,21 @@ class BrowserWindow:
         try:
             self.proc = _spawn(args)
         except OSError as exc:
-            _remove_profile(self.profile)
-            raise BrowserUnavailable(f"Could not start {browser_name(executable)}.") from exc
+            leftover = None if _remove_profile(self.profile) else self.profile
+            raise BrowserUnavailable(f"Could not start {browser_name(executable)}.", leftover=leftover) from exc
         atexit.register(self.close)
         try:
             port, path = self._wait_for_endpoint(startup_timeout)
             self._conn = DevToolsSocket(port, path)
-        except (WindowClosed, OSError) as exc:
+        except BaseException as exc:
             self.close()
+            if not isinstance(exc, (WindowClosed, OSError)):
+                if self.leftover is not None:
+                    print(f"warning: could not delete the temporary browser profile: {self.leftover}", file=sys.stderr)
+                raise
             raise BrowserUnavailable(
                 f"{browser_name(executable)} started but its sign-in window could not be followed.",
+                leftover=self.leftover,
                 hint=(
                     "Close any window it left open and try again, or import the session by hand: "
                     "digi auth login --paste"

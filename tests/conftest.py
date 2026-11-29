@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import tempfile
 import threading
 import time
 import webbrowser
@@ -86,6 +87,8 @@ class FakeDigi:
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # Window tests must never sweep real temporary browser profiles on this computer.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setenv("DIGI_CONFIG_DIR", str(tmp_path / "cfg"))
     for var in ("DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE", "DIGI_OUTPUT", "NO_COLOR"):
         monkeypatch.delenv(var, raising=False)
