@@ -48,7 +48,7 @@ On Windows it works in **Windows Terminal** and PowerShell. In the legacy `cmd.e
 ## Getting started
 
 ```bash
-digi auth login      # opens Mi DIGI: sign in, copy the `midigi` cookie and paste it (hidden input)
+digi auth login      # opens Mi DIGI: sign in, copy the full Cookie header and paste it (hidden input)
 digi home
 ```
 

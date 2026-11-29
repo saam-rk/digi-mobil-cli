@@ -27,15 +27,25 @@ It opens `https://midigi.digimobil.es/login` in your browser and waits for you t
 2. Open **DevTools** (`F12`).
 3. You have two options:
 
-   **A · `midigi` cookie (recommended)**
+   **B · Full `Cookie` header (recommended)**
+   - *Network* tab, reload the page (`F5`) and click a **`GET`** (or `POST`) request to
+     `midigi-backend-es.digimobil.es`. Do not pick the `OPTIONS` request: it is the browser's CORS preflight
+     and carries no cookies or `Authorization`.
+   - *Headers* → *Request Headers* → copy the **whole value** of `cookie:`.
+   - It includes every cookie the website sends (also the `httpOnly` ones that the cookie table may not show).
+     In a real account **this was required**: DIGI answered `401` to the `midigi` cookie alone and accepted
+     the full header.
+
+   **A · `midigi` cookie alone** (it may be rejected with a 401)
    - Chrome / Edge: *Application* → *Storage* → *Cookies* → `https://midigi.digimobil.es` → `midigi` row → copy the **Value**.
    - Firefox: *Storage* → *Cookies* → `midigi` → copy the **Value**.
-
-   **B · Full `Cookie` header** (it also includes the `httpOnly` cookies; use it if the PDF download fails)
-   - *Network* tab, reload the page, click any request to `midigi-backend-es.digimobil.es`
-     → *Headers* → *Request Headers* → copy the value of `cookie:`.
+   - If you use it and DIGI rejects it, `digi auth login` tells you to repeat the process with option B.
 
 4. Paste it when the CLI asks. **The input is hidden** and is not saved in your shell history.
+
+> The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
+> sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
+> Because of that, it cannot know when the session expires: the first `401` will tell you to sign in again.
 
 Other ways:
 
@@ -47,9 +57,10 @@ Get-Clipboard | digi auth import --stdin   # PowerShell
 
 The CLI accepts any of these formats and works out which one it is:
 
+- Full `Cookie:` header (`midigi=...; other=...`). Recommended.
 - Value of the `midigi` cookie (URL-encoded JSON, or plain JSON).
-- Full `Cookie:` header (`midigi=...; other=...`).
-- A bare JWT. In that case it also asks for the `uuid` (`--uuid`).
+- A bare token (a JWT or an opaque value). In that case it also asks for the `uuid` (`--uuid`). Without the rest of
+  the cookies DIGI will probably reject it.
 
 ## What is stored and where
 
@@ -62,10 +73,10 @@ The CLI accepts any of these formats and works out which one it is:
 ```jsonc
 {
   "uuid": "…",
-  "token": "eyJ…",          // JWT
-  "cookies": {"midigi": "…"},
+  "token": "0db9…",         // opaque token (40 hexadecimal characters in the observed account)
+  "cookies": {"midigi": "…", "other": "…"},
   "imported_at": "2026-11-28T17:00:00Z",
-  "expires_at": "2026-12-22T17:00:00Z"   // taken from the JWT's exp field
+  "expires_at": null        // only filled in if the token is a JWT (taken from its exp field)
 }
 ```
 
@@ -75,15 +86,15 @@ The CLI accepts any of these formats and works out which one it is:
 
 | Variable | Use |
 |----------|-----|
-| `DIGI_TOKEN` | JWT; it takes priority over the file |
+| `DIGI_TOKEN` | session token (opaque or JWT); it takes priority over the file |
 | `DIGI_UUID` | user uuid (required together with `DIGI_TOKEN`) |
-| `DIGI_COOKIE` | optional `Cookie` header |
+| `DIGI_COOKIE` | `Cookie` header. Optional in theory, but DIGI usually rejects the token without the cookies |
 | `DIGI_CONFIG_DIR` | a different configuration directory |
 
 ## Status and logout
 
 ```bash
-digi auth status     # offline: expiry, masked uuid and token
+digi auth status     # offline: masked uuid and token (expiry only if the token is a JWT)
 digi auth logout     # deletes session.json
 ```
 

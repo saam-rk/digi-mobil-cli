@@ -21,8 +21,8 @@ or the `#` shown by `digi lines`. If you omit it, `default_line` (`digi config`)
 | Command | What it does |
 |---------|--------------|
 | `digi auth login [--no-browser] [--uuid U] [--no-verify]` | Opens Mi DIGI in the browser, shows the guide and asks for the session with hidden input |
-| `digi auth import [--stdin \| --cookie TXT] [--uuid U] [--no-verify]` | Imports the `midigi` cookie, the Cookie header or a JWT |
-| `digi auth status` | Expiry, source and masked token, offline. Exits with 3 if it is not valid |
+| `digi auth import [--stdin \| --cookie TXT] [--uuid U] [--no-verify]` | Imports the full Cookie header (recommended), the `midigi` cookie or a token with `--uuid` |
+| `digi auth status` | Source and masked token, offline; expiry only if the token is a JWT. Exits with 3 if it is not valid |
 | `digi auth logout` | Deletes the local session |
 
 ## Account and lines

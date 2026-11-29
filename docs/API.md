@@ -20,9 +20,13 @@ All routes hang under `/v2/`.
 ```
 Content-Type: application/json
 X-App: false                      # true in the native app
-Authorization: Bearer <JWT>       # if there is a session
+Authorization: Bearer <token>     # if there is a session
 credentials: include              # plus the *.digimobil.es cookies
 ```
+
+> Checked on a real account (2026-11-28): `<token>` is a **40-character hexadecimal string, not a JWT**, and DIGI
+> answers `401` if the cookies are missing even when the `Bearer` is right. The browser's `OPTIONS` preflight lists
+> `authorization,content-type,x-app` in `Access-Control-Request-Headers`.
 
 - **GET**: parameters go in the query string (`URLSearchParams`).
 - **POST/PUT/PATCH/DELETE**: JSON body.
@@ -63,8 +67,11 @@ The new REST endpoints (`/postpaid-mobiles/{id}`…) return the object directly 
 
 ## Session
 
-- **`midigi`** cookie on the `.digimobil.es` domain, holding a URL-encoded JSON: `{"uuid": "...", "token": "<JWT>", ...}`.
-- Cookie lifetime: `2073600 s` (about 24 days). The real expiry is the JWT's `exp` field.
+- **`midigi`** cookie on the `.digimobil.es` domain, holding a URL-encoded JSON: `{"uuid": "...", "token": "<token>", ...}`.
+  The `token` is opaque (40 hexadecimal characters in the observed account), not a JWT.
+- Cookie lifetime: `2073600 s` (about 24 days). The server-side session may end earlier; since the token is not a
+  JWT there is no `exp` field to read, so the only signal is a `401`.
+- The `midigi` cookie alone is not enough: the other cookies of the domain must be sent too (see `AUTHENTICATION.md`).
 - `uuid` identifies the user and many endpoints require it as a parameter.
 
 ## Endpoints used by the CLI (read-only)

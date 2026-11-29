@@ -4,9 +4,9 @@
 
 | Asset | Threat | Control |
 |-------|--------|---------|
-| Session JWT | Another process or user reads it from disk | `0600`, profile directory, `DIGI_TOKEN` to avoid touching disk, `auth logout` |
-| Session JWT | It leaks in logs, screenshots or issues | Redaction in `--verbose`; `auth status` masks it; it is never printed |
-| Session JWT | It is sent to a host that is not DIGI's | Validated host: only `*.digimobil.es` over HTTPS |
+| Session token and cookies | Another process or user reads them from disk | `0600`, profile directory, `DIGI_TOKEN` to avoid touching disk, `auth logout` |
+| Session token and cookies | They leak in logs, screenshots or issues | Redaction by field name in `--verbose` (`token`, `cookie`, `authorization`…); `auth status` masks it; it is never printed |
+| Session token and cookies | They are sent to a host that is not DIGI's | Validated host: only `*.digimobil.es` over HTTPS |
 | Personal data | It ends up in the repo or in an issue | Synthetic fixtures, `.gitignore`, DNI masked by default |
 | Account | Unwanted actions (AI agents) | No write commands in 0.1 |
 | Account | Lockout for suspicious activity | No automatic login; 350 ms pacing between requests; no parallelism |
