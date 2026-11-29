@@ -66,6 +66,8 @@ run `digi home` just to answer one thing.
 
 Failures print nothing on stdout, exit non-zero and put
 `{"error": {"code", "message", "exit_code", "hint"}}` on stderr. Relay `message` and `hint`.
+Two exceptions answer on stdout: `digi auth status` exits 3 with `{"logged_in": false}` when there is no valid
+session, and `digi doctor` exits 1 with its checks when one fails (look for `status: "fail"`).
 
 | Exit | Meaning | What to do |
 |-----:|---------|------------|

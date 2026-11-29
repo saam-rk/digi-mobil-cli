@@ -7,18 +7,23 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 
 ## General rules
 
-- **stdout** carries only the result; **stderr** carries errors (as JSON) and nothing else in JSON mode.
-- Fields are always present. A value DIGI did not send is `null`; it is never dropped from the object.
+- **stdout** carries only the result; **stderr** carries errors (as JSON). With `--verbose`, stderr also gets
+  the request log, which is not JSON.
+- Fields are always present. A value DIGI did not send is `null` (masked fields such as `document` are `""`);
+  it is never dropped from the object.
 - Dates are ISO strings: `YYYY-MM-DD` for days, `YYYY-MM-DDTHH:MM:SS+00:00` for timestamps (UTC).
 - Money is a number in euros (`*_eur`). Data is a number in GB (`*_gb`; MB and KB are converted).
 - Masked values (DNI/NIE, PUK, uuid, token) start with `•` characters and keep only the last digits.
 - `--raw` adds a `raw` field with DIGI's original response to every object. **`raw` is not masked**: it contains
   the full DNI, email and phone numbers. Do not use it unless you need it.
-- The shape is stable inside 0.x. New fields may be added; existing ones will not change meaning.
+- The normalizers were built against synthetic responses and will be adjusted with real accounts (see
+  `ROADMAP.md`, 0.2). Expect new fields; this file and its test change with them.
 
 ## Errors
 
-On failure, stdout is empty, the exit code is non-zero and stderr carries one line:
+On failure, stdout is empty, the exit code is non-zero and stderr carries one line. Two exceptions report
+through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_in": false}`) and `digi doctor`
+(exit 1, its list of checks).
 
 ```json
 {"error": {"code": "auth_expired", "message": "The Mi DIGI session has expired.", "exit_code": 3, "hint": "Sign in again on the website and run: digi auth login"}}
@@ -167,7 +172,7 @@ Everything at once. It makes several requests: for a single question prefer the 
 | `username` | string \| null | Mi DIGI user name |
 | `email` | string \| null | Email |
 | `phone_contact` | string \| null | Contact phone |
-| `document` | string \| null | DNI/NIE, masked (`•••••000T`) unless `--reveal` |
+| `document` | string \| null | DNI/NIE, masked (`•••••000T`) unless `--reveal`. `""` if DIGI sent none |
 | `is_titular` | bool \| null | The person is the account holder |
 | `commercial_communications` | bool \| null | Accepts commercial communications |
 
