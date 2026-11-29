@@ -26,8 +26,9 @@ from digi_cli.ui import banner
 if TYPE_CHECKING:
     from digi_cli.tui.app import DigiApp
 
-GUIDE = """[bold]Recommended:[/] press [digi.accent]Sign in with browser[/]. A separate window with an empty profile
-opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues by itself.
+GUIDE = """[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window
+with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues
+by itself.
 
 [bold]No browser on this computer?[/] Paste the session instead:
 [bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).
@@ -77,6 +78,11 @@ class LoginScreen(Screen[None]):
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="login-scroll"), Center(), Vertical(id="login-card"):
             yield Static(banner(), id="login-banner")
+            # The recommended way goes first, so it is visible without scrolling on a 80x24 terminal.
+            with Horizontal(classes="login-row"):
+                yield Button("Sign in with browser ↗", id="browser-login", variant="primary")
+                yield Button("Open Mi DIGI ↗", id="open-browser")
+                yield Static(Text(config.WEB_LOGIN_URL, style="muted"), id="login-url")
             yield Static(Text.from_markup(GUIDE), id="login-guide")
             if os.environ.get("DIGI_TOKEN"):
                 yield Static(
@@ -86,10 +92,6 @@ class LoginScreen(Screen[None]):
                     ),
                     classes="login-note",
                 )
-            with Horizontal(classes="login-row"):
-                yield Button("Sign in with browser ↗", id="browser-login", variant="primary")
-                yield Button("Open Mi DIGI ↗", id="open-browser")
-                yield Static(Text(config.WEB_LOGIN_URL, style="muted"), id="login-url")
             yield Input(
                 password=True,
                 placeholder="Or paste the Cookie header here (hidden)",
@@ -104,15 +106,19 @@ class LoginScreen(Screen[None]):
 
     def on_mount(self) -> None:
         if self.message:
-            self._status(self.message, "warn")
-        self.query_one("#cookie-input", Input).focus()
+            self._status(self.message, "warn", scroll=False)
+        # Ready to paste, without scrolling the browser button out of a small terminal.
+        self.query_one("#cookie-input", Input).focus(scroll_visible=False)
 
     def on_unmount(self) -> None:
         # Leaving the screen or quitting the app closes the sign-in window.
         self._cancel_browser()
 
-    def _status(self, message: str, style: str = "muted") -> None:
-        self.query_one("#login-status", Static).update(Text(message, style=style))
+    def _status(self, message: str, style: str = "muted", scroll: bool = True) -> None:
+        status = self.query_one("#login-status", Static)
+        status.update(Text(message, style=style))
+        if scroll:
+            status.scroll_visible(animate=False)
 
     def _busy(self, busy: bool) -> None:
         self.importing = busy

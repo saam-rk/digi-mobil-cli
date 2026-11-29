@@ -584,6 +584,26 @@ def test_quitting_during_browser_sign_in_closes_the_window(fake, fake_browser) -
 
 
 @pytest.mark.parametrize("size", [(80, 24), (120, 36)])
+def test_the_browser_button_is_visible_without_scrolling(fake, fake_browser, size) -> None:
+    from conftest import FakeWindow
+
+    fake_browser(FakeWindow([[]]))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(app.screen, LoginScreen)
+        button = app.screen.query_one("#browser-login", Button)
+        assert app.screen.region.contains_region(button.region)
+        await pilot.click("#browser-login")  # raises if the button is outside the screen
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+        await pilot.click("#no")
+        await pilot.pause()
+        assert isinstance(app.screen, LoginScreen)
+
+    run_app(scenario, size=size)
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 36)])
 def test_the_consent_dialog_fits_and_its_buttons_can_be_clicked(fake, fake_browser, size) -> None:
     from conftest import FakeWindow, signed_in_cookies
 
