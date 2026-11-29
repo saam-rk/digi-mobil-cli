@@ -5,7 +5,6 @@ from __future__ import annotations
 import getpass
 import sys
 import threading
-import webbrowser
 from pathlib import Path
 
 import typer
@@ -42,6 +41,11 @@ CONSENT = """digi will open Mi DIGI in a [bold]separate {browser} window[/] with
 
 It waits up to {minutes} min. [bold]Ctrl+C[/] cancels; your current session stays until the new one is verified.
 [muted]No browser? Answer no to paste the Cookie header instead (or use --paste).[/]"""
+
+NO_DISPLAY = (
+    "No graphical display here (DISPLAY and WAYLAND_DISPLAY are not set), so no browser window can open. "
+    "Sign in to Mi DIGI on another device and paste the session."
+)
 
 
 def _verify(sess: session.Session) -> str | None:
@@ -96,6 +100,9 @@ def _interactive() -> bool:
 
 
 def _pick_browser() -> Path | None:
+    if not browser.has_display():
+        output.note(NO_DISPLAY)
+        return None
     try:
         exe = browser.find_browser()
     except browser.BrowserUnavailable as exc:
@@ -167,11 +174,8 @@ def login_(
             output.note("No window opened. Paste the session instead (Ctrl+C to quit).")
     if not output.STATE.json:
         output.err_console().print(card(Text.from_markup(GUIDE), "Sign in to Mi DIGI"))
-    if not no_browser:
-        try:
-            webbrowser.open(config.WEB_LOGIN_URL)
-        except webbrowser.Error:
-            output.note(f"Open it yourself: {config.WEB_LOGIN_URL}")
+    if not no_browser and not browser.open_usual_browser(config.WEB_LOGIN_URL):
+        output.note(f"Open it yourself, on this or another device: {config.WEB_LOGIN_URL}")
     text = _read_secret("Paste the `midigi` cookie or the Cookie header (hidden): ")
     _do_import(text, uuid, verify)
 

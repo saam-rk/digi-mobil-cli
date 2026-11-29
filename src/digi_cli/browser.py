@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import webbrowser
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Protocol
@@ -121,6 +122,33 @@ def find_browser() -> Path | None:
     else:
         candidates = [Path(p) for p in (shutil.which(n) for n in LINUX_NAMES) if p]
     return next((c for c in candidates if c.is_file()), None)
+
+
+def has_display() -> bool:
+    """Whether a browser window can be shown here.
+
+    False on Linux and the BSDs without a graphical session (a server, a plain SSH login, a text console): neither
+    ``DISPLAY`` nor ``WAYLAND_DISPLAY`` is set, so a browser cannot open a window. Windows and macOS always count as
+    having one.
+    """
+    if sys.platform in ("win32", "darwin"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def open_usual_browser(url: str) -> bool:
+    """Open ``url`` in the person's usual browser. False when nothing was opened: show the URL instead.
+
+    Without a graphical display Python's ``webbrowser`` falls back to text browsers (lynx, w3m, links) that take over
+    the terminal until they quit and cannot run Mi DIGI anyway, so nothing is opened. ``BROWSER`` is still honoured:
+    remote editors set it to a helper that opens the URL on the person's own computer.
+    """
+    if not has_display() and not os.environ.get("BROWSER", "").strip():
+        return False
+    try:
+        return bool(webbrowser.open(url))
+    except webbrowser.Error:
+        return False
 
 
 def browser_name(path: Path) -> str:

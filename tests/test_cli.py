@@ -385,6 +385,27 @@ def test_auth_login_paste_flags_and_pipes_never_open_a_window(fake, monkeypatch)
     assert not window.opened.is_set()
 
 
+def test_auth_login_without_a_display_goes_straight_to_paste(fake, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from conftest import FakeWindow, make_jwt
+    from digi_cli import browser
+
+    window = FakeWindow()
+    _browser_login_setup(monkeypatch, window)  # a browser is installed, but there is no screen to show it on
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.delenv("DISPLAY")
+    r = run("--json", "auth", "login", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 0, r.stderr
+    assert js(r)["method"] == "paste"
+    assert "Open the sign-in window?" not in r.stderr
+    assert not window.opened.is_set()  # and conftest fails the test if webbrowser.open is called
+
+    r = run("--pretty", "--plain", "auth", "login", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 0, r.stderr
+    assert "No graphical display" in r.stderr and config.WEB_LOGIN_URL in r.stderr
+
+
 def test_auth_login_without_a_browser_falls_back_to_paste(fake, monkeypatch) -> None:
     from conftest import make_jwt
     from digi_cli import browser

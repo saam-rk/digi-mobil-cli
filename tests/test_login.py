@@ -257,6 +257,43 @@ def test_digi_browser_must_exist(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     assert browser.find_browser() == exe
 
 
+def test_no_display_means_no_window_and_no_usual_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    import webbrowser
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.delenv("DISPLAY")
+    # conftest makes webbrowser.open fail the test: a server must not start lynx or w3m in the terminal.
+    assert browser.has_display() is False
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+    monkeypatch.setenv("BROWSER", "remote-editor-helper")  # e.g. a remote editor that opens it on your computer
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is True and opened == [config.WEB_LOGIN_URL]
+    monkeypatch.delenv("BROWSER")
+
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert browser.has_display() is True
+    for platform in ("win32", "darwin"):
+        monkeypatch.setattr(browser, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+        assert browser.has_display() is True
+
+
+def test_usual_browser_that_does_not_open_reports_false(monkeypatch: pytest.MonkeyPatch) -> None:
+    import webbrowser
+
+    monkeypatch.setattr(webbrowser, "open", lambda url: False)
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+    def broken(url: str) -> bool:
+        raise webbrowser.Error("no runnable browser")
+
+    monkeypatch.setattr(webbrowser, "open", broken)
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+
 def test_browser_names() -> None:
     assert browser.browser_name(Path("msedge.exe")) == "Edge"
     assert browser.browser_name(Path("google-chrome-stable")) == "Chrome"

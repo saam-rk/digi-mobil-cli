@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import os
 import threading
-import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -146,11 +145,10 @@ class LoginScreen(Screen[None]):
             self.dismiss()
 
     def action_open_browser(self) -> None:
-        try:
-            webbrowser.open(config.WEB_LOGIN_URL)
+        if browser.open_usual_browser(config.WEB_LOGIN_URL):
             self.app.notify("Mi DIGI opened in your browser.", timeout=3)
-        except webbrowser.Error:
-            self.app.notify(f"Open it yourself: {config.WEB_LOGIN_URL}", severity="warning")
+        else:
+            self.app.notify(f"Open it yourself, on this or another device: {config.WEB_LOGIN_URL}", severity="warning")
 
     # -- browser window ---------------------------------------------------------------------------------------
     def action_browser_login(self) -> None:
@@ -158,6 +156,13 @@ class LoginScreen(Screen[None]):
             self.action_back()
             return
         if self.importing:
+            return
+        if not browser.has_display():
+            self._status(
+                "No graphical display here, so no browser window can open. Sign in to Mi DIGI on another device "
+                "and paste the Cookie header below.",
+                "warn",
+            )
             return
         try:
             exe = browser.find_browser()
