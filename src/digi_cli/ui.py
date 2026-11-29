@@ -353,7 +353,8 @@ def _line_header(line: Line) -> Text:
     return t
 
 
-def usage_body(u: Usage, compact: bool = False) -> Group:
+def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) -> Group:
+    width = bar_width or (16 if compact else BAR_WIDTH)
     parts: list[RenderableType] = [_line_header(u.line), Text("")]
 
     # Headline figure
@@ -383,7 +384,7 @@ def usage_body(u: Usage, compact: bool = False) -> Group:
             value.append(f" / {fmt_gb(b.total_gb)}", style="muted")
             cells: list[RenderableType] = [
                 b.label,
-                bar(b.percent_left / 100, stops, 16 if compact else BAR_WIDTH),
+                bar(b.percent_left / 100, stops, width),
                 value,
             ]
             if not compact:
@@ -413,7 +414,7 @@ def usage_body(u: Usage, compact: bool = False) -> Group:
         left = f"{u.days_left} days left" if u.days_left is not None else ""
         per.add_row(
             "Period",
-            bar(frac, GRAD_TIME, BAR_WIDTH),
+            bar(frac, GRAD_TIME, width),
             Text(
                 f"{fmt_date(u.billing_start, False)} → {fmt_date(u.billing_end, False)} · {left}",
                 style="muted",
