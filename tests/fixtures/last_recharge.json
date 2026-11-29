@@ -1,12 +1,20 @@
 {
   "data": {
-    "getLastRecharge": [
-      {
-        "date": "2026-11-12",
-        "amount": "10,00",
-        "msisdn": "600000003",
-        "method": "Tarjeta"
+    "getLastRecharge": {
+      "result": 1,
+      "data": {
+        "600000003": {
+          "amount": 10,
+          "date": {
+            "year": "2026",
+            "month": "11",
+            "day": "12",
+            "hour": "18",
+            "minute": "30",
+            "second": "05"
+          }
+        }
       }
-    ]
+    }
   }
 }

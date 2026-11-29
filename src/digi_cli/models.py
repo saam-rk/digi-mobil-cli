@@ -503,11 +503,31 @@ class Recharge(Model):
     raw: Any = None
 
 
+_RECHARGE_KEYS = ("date", "rechargeDate", "topupDate", "createdAt", "amount", "price", "value", "importe")
+
+
+def _recharges_keyed_by_msisdn(data: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """``getLastRecharge`` shape: ``{"result": 1, "data": {"<msisdn>": {"amount": 10, "date": {...}}}}``."""
+    inner = data.get("data")
+    if not isinstance(inner, dict) or not inner or not all(isinstance(v, dict) for v in inner.values()):
+        return None
+    return [{**v, "msisdn": k} for k, v in inner.items()]
+
+
 def parse_recharges(data: Any) -> list[Recharge]:
     if isinstance(data, dict):
         items = pick(data, "items", "recharges", "topups", "history", default=None)
         if items is None:
-            items = [data] if data else []
+            items = _recharges_keyed_by_msisdn(data)
+        if items is None:
+            if not data:
+                items = []
+            elif "data" in data and not data["data"]:
+                items = []  # e.g. {"result": 1, "data": {}}: no top-ups
+            elif any(k in data for k in _RECHARGE_KEYS):
+                items = [data]
+            else:
+                raise ApiChanged("The top-ups do not have the expected shape.")
     elif isinstance(data, list):
         items = data
     else:

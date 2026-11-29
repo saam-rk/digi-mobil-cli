@@ -159,7 +159,9 @@ def test_services_puk_fiber_notifications_recharges(fake, logged_in) -> None:
 
     rec = js(run("--json", "recharges", "Tarjeta viajes"))
     assert len(rec["recharges"]) == 3
-    assert js(run("--json", "recharges", "--last"))["recharges"][0]["amount_eur"] == 10.0
+    last = js(run("--json", "recharges", "--last"))["recharges"]
+    assert len(last) == 1
+    assert last[0]["amount_eur"] == 10.0 and last[0]["date"] == "2026-11-12" and last[0]["msisdn"] == "600000003"
 
 
 def test_home_json(fake, logged_in) -> None:

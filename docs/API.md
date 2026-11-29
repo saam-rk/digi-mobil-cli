@@ -87,7 +87,7 @@ The new REST endpoints (`/postpaid-mobiles/{id}`…) return the object directly 
 | `invoices last` | GET | `/getLastInvoice` | `contractId` | `data.getLastInvoice` |
 | `invoices next` | GET | `/contracts/{contractId}/estimated-invoice` | — | `data` |
 | `invoices download` | GET | `invoice.url` / `details[].url` | — | PDF (cookies) |
-| `recharges --last` | GET | `/getLastRecharge` | `contracts` | `data.getLastRecharge` |
+| `recharges --last` | GET | `/getLastRecharge` | `contracts` | `data.getLastRecharge` = `{"result": 1, "data": {"<msisdn>": {"amount": <int>, "date": {"year","month","day","hour","minute","second"}}}}` (checked on a real prepaid account) |
 | `recharges` | GET | `/getTopupHistory` | `phoneNumber`, `startDate`, `endDate` | `data` |
 | `services` | GET | `/getPackageServicesStatus` | `msisdn` | `data.packageServicesStatus` |
 | `services` | GET | `/mobiles/{msisdn}/commercial-calls-block` | — | `data` |
