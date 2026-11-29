@@ -296,7 +296,8 @@ def render_account(console: Console, acc: Account) -> None:
     console.print(card(Group(hello, Text(""), kv_grid(rows)), "My account", f"queried {now_hm()}"))
 
 
-def render_lines(console: Console, lines: list[Line]) -> None:
+def render_lines(console: Console, lines: list[Line], numbers: list[int] | None = None) -> None:
+    """``numbers`` keeps the ``#`` of each line in the full list when ``lines`` is filtered."""
     if not lines:
         console.print(card(Text("There are no lines in this account.", style="muted"), "Lines"))
         return
@@ -308,7 +309,7 @@ def render_lines(console: Console, lines: list[Line]) -> None:
         ("Product", {}),
         ("Contract", {"style": "muted"}),
     )
-    for i, ln in enumerate(lines, 1):
+    for i, ln in zip(numbers or range(1, len(lines) + 1), lines, strict=True):
         ident = fmt_phone(ln.msisdn) if ln.msisdn else ln.id
         t.add_row(str(i), line_badges(ln), ident, ln.alias or "—", ln.product or "—", ln.contract_id or "—")
     console.print(card(t, f"Your lines · {len(lines)}", "use the number, the alias or the # as LINE"))

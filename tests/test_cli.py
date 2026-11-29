@@ -205,7 +205,7 @@ def test_pretty_rendering_does_not_crash(fake, logged_in) -> None:
         ["puk"],
         ["fiber"],
         ["notifications"],
-        ["recharges", "3"],
+        ["recharges", "5"],
         ["theme"],
         ["version"],
         ["doctor"],
@@ -216,3 +216,29 @@ def test_pretty_rendering_does_not_crash(fake, logged_in) -> None:
         assert r.stdout.strip()
     r = run("--pretty", "--plain", "usage")
     assert r.exit_code == 0 and "\x1b[" not in r.stdout
+
+
+def test_selector_of_another_kind_is_rejected_not_used(fake, logged_in) -> None:
+    # `#3` in `digi lines` is the fiber line: usage needs a mobile, so it must not query it.
+    for selector in ("3", "9003"):
+        r = run("--json", "usage", selector)
+        assert r.exit_code == 2, r.stdout
+        err = json.loads(r.stderr)["error"]
+        assert "fiber" in err["message"].lower() and "mobile" in err["message"].lower()
+    assert not any("9003" in p for p in fake.paths())
+    assert js(run("--json", "usage", "5"))["line"]["msisdn"] == "600000003"
+
+
+def test_default_line_of_another_kind_falls_back_to_the_first_of_the_kind(fake, logged_in) -> None:
+    assert run("--json", "config", "set", "default_line", "600000001").exit_code == 0
+    r = run("--json", "fiber")
+    assert r.exit_code == 0, r.stderr
+    assert js(r)["line"]["kind"] == "fiber"
+
+
+def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:
+    r = run("--pretty", "--plain", "lines", "--kind", "mobile")
+    assert r.exit_code == 0, r.stderr
+    row = next(t for t in r.stdout.splitlines() if "Tarjeta" in t)  # the alias wraps at 80 columns
+    assert row.split()[1] == "5", row
+    assert js(run("--json", "usage", "5"))["line"]["alias"] == "Tarjeta viajes"

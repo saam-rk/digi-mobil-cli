@@ -73,15 +73,34 @@ def _digits(s: str) -> str:
 
 
 def select_line(lines: list[Line], query: str | None, kinds: tuple[str, ...] = ("mobile",)) -> Line:
-    """Find a line by ID, number, index (#) or alias. With no query: the configured one or the first of the kind."""
+    """Find a line by ID, number, index (#) or alias. With no query: the configured one or the first of the kind.
+
+    The ``#`` counts every product, as ``digi lines`` shows them. A line of another kind is never returned: an
+    explicit selector fails, and a configured ``default_line`` of another kind falls back to the first of the kind.
+    """
     pool = [ln for ln in lines if ln.kind in kinds] if kinds else list(lines)
-    query = (query or config.get_setting("default_line") or "").strip()
     kind_txt = "/".join(kinds) if kinds else "any"
     if not pool:
         raise NotFound(f"There are no {kind_txt} lines in your account.", hint="See your products with: digi lines")
+    query = (query or "").strip()
     if not query:
-        return pool[0]
+        default = (config.get_setting("default_line") or "").strip()
+        found = _find_line(lines, default) if default else None
+        return found if found is not None and _of_kind(found, kinds) else pool[0]
+    found = _find_line(lines, query)
+    if not _of_kind(found, kinds):
+        raise UsageError(
+            f"«{query}» is the {found.kind} line «{found.title}»; this command needs a {kind_txt} line.",
+            hint="See your products with: digi lines",
+        )
+    return found
 
+
+def _of_kind(line: Line, kinds: tuple[str, ...]) -> bool:
+    return not kinds or line.kind in kinds
+
+
+def _find_line(lines: list[Line], query: str) -> Line:
     q = query.casefold()
     by_id = [ln for ln in lines if ln.id == query]
     if by_id:
