@@ -48,6 +48,20 @@ def test_opaque_non_jwt_token_is_accepted() -> None:
     assert not s.is_expired
 
 
+@pytest.mark.parametrize("token", ["ab" * 20, "opaque.eyJleHAiOjF9.v1", "opaque~with+/padding=="])
+def test_bare_opaque_tokens_have_no_offline_expiry(token: str) -> None:
+    with pytest.raises(UsageError, match="uuid is missing"):
+        session.parse_import(token)
+    s = session.parse_import(token, uuid=UUID)
+    assert (s.token, s.uuid, s.cookies) == (token, UUID, {})
+    assert s.public_dict()["expires_at"] is None
+
+
+def test_invalid_bearer_in_cookie_is_rejected() -> None:
+    with pytest.raises(UsageError):
+        session.parse_import(midigi_cookie("not a bearer value"))
+
+
 def test_expired_token_is_rejected() -> None:
     with pytest.raises(AuthExpired):
         session.parse_import(midigi_cookie(make_jwt(exp_in=-60)))

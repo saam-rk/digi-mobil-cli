@@ -9,6 +9,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import stat
 import sys
 import time
@@ -24,6 +25,7 @@ from digi_cli.errors import AuthExpired, DigiError, NotAuthenticated, UsageError
 from digi_cli.redact import mask
 
 SESSION_COOKIE = "midigi"
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 
 @dataclass
@@ -84,9 +86,10 @@ def jwt_claims(token: str) -> dict[str, Any]:
 
 
 def jwt_expiry(token: str) -> datetime | None:
-    exp = jwt_claims(token).get("exp") if token else None
+    exp = jwt_claims(token).get("exp") if looks_like_jwt(token) else None
     if isinstance(exp, (int, float)):
-        return datetime.fromtimestamp(exp, tz=timezone.utc)
+        with contextlib.suppress(ValueError, OverflowError, OSError):
+            return datetime.fromtimestamp(exp, tz=timezone.utc)
     return None
 
 
@@ -132,7 +135,7 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
     cookies: dict[str, str] = {}
     payload: dict[str, Any] | None = None
 
-    if looks_like_jwt(text):
+    if _BEARER_TOKEN.fullmatch(text) and not text.startswith("midigi="):
         if not uuid:
             raise UsageError(
                 "You pasted a bare token: the uuid is missing.",
@@ -162,7 +165,10 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
         cookies[SESSION_COOKIE] = text if text.startswith("%") else _encode_cookie(payload)
 
     uid = str(payload.get("uuid") or uuid or "").strip()
-    token = str(payload.get("token") or "").strip()
+    token = payload.get("token") or ""
+    if not isinstance(token, str) or (token.strip() and not _BEARER_TOKEN.fullmatch(token.strip())):
+        raise UsageError("The session token is not a valid Bearer value.")
+    token = token.strip()
     if not uid:
         raise UsageError("The session does not include a `uuid`.", hint="Copy the cookie again while signed in.")
     if not token and len(cookies) <= 1:
@@ -170,9 +176,7 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
             "The session does not include a token.",
             hint="If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide).",
         )
-    # The token is sent as an opaque Bearer value. It is usually a JWT (then we can read its expiry),
-    # but Mi DIGI may issue other formats: accept them and let the server decide if it is valid.
-    exp = jwt_expiry(token) if looks_like_jwt(token) else None
+    exp = jwt_expiry(token)
     session = Session(
         uuid=uid,
         token=token,

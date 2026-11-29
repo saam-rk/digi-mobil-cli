@@ -48,13 +48,14 @@ def _do_import(text: str, uuid: str | None, verify: bool) -> None:
             except AuthExpired as exc:
                 if len(sess.cookies) > 1:
                     raise
-                # Only the `midigi` cookie was pasted: DIGI usually needs the rest of the cookies too.
+                missing = "Only the `midigi` cookie was imported." if sess.cookies else "No cookies were imported."
                 raise AuthExpired(
                     "DIGI did not accept the session (401).",
                     hint=(
-                        "Only the `midigi` cookie was imported. Sign in again and paste the full Cookie header "
+                        f"{missing} Sign in again and paste the full Cookie header "
                         "(option B): Network → a GET request to midigi-backend-es → Request Headers → cookie."
                     ),
+                    details=exc.details,
                 ) from exc
     path = session.save(sess)
     data = sess.public_dict() | {"verified": verify, "saved_to": str(path)}
