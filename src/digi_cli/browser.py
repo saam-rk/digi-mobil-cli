@@ -143,11 +143,17 @@ def open_usual_browser(url: str) -> bool:
     the terminal until they quit and cannot run Mi DIGI anyway, so nothing is opened. ``BROWSER`` is still honoured:
     remote editors set it to a helper that opens the URL on the person's own computer.
     """
-    if not has_display() and not os.environ.get("BROWSER", "").strip():
+    if not has_display():
+        # webbrowser.open also tries auto-detected text browsers after a BROWSER helper fails.
+        for choice in os.environ.get("BROWSER", "").split(os.pathsep):
+            if choice.strip():
+                with contextlib.suppress(webbrowser.Error, OSError, ValueError):
+                    if webbrowser.get(choice).open(url):
+                        return True
         return False
     try:
         return bool(webbrowser.open(url))
-    except webbrowser.Error:
+    except (webbrowser.Error, OSError, ValueError):
         return False
 
 

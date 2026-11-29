@@ -258,8 +258,10 @@ def test_digi_browser_must_exist(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 
 
 def test_no_display_means_no_window_and_no_usual_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
     import webbrowser
     from types import SimpleNamespace
+    from unittest.mock import Mock
 
     monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.delenv("DISPLAY")
@@ -267,10 +269,18 @@ def test_no_display_means_no_window_and_no_usual_browser(monkeypatch: pytest.Mon
     assert browser.has_display() is False
     assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
 
-    opened: list[str] = []
-    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
-    monkeypatch.setenv("BROWSER", "remote-editor-helper")  # e.g. a remote editor that opens it on your computer
-    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is True and opened == [config.WEB_LOGIN_URL]
+    # A failed remote-editor helper must not fall through to the default text browser. A second explicit
+    # choice should still work. Leave conftest's guard on the default webbrowser.open in place.
+    failed, remote = Mock(), Mock()
+    failed.open.return_value = False
+    remote.open.return_value = True
+    monkeypatch.setattr(webbrowser, "get", {"failed": failed, "remote": remote}.__getitem__)
+    monkeypatch.setenv("BROWSER", "failed")
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+    failed.open.assert_called_once_with(config.WEB_LOGIN_URL)
+    monkeypatch.setenv("BROWSER", f"failed{os.pathsep}remote")
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is True
+    remote.open.assert_called_once_with(config.WEB_LOGIN_URL)
     monkeypatch.delenv("BROWSER")
 
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")

@@ -152,11 +152,12 @@ Pick one:
 digi auth login --no-browser
 
 # B) Sign in on your own computer with `digi auth login`, then copy the session file to the server
-ssh server 'mkdir -p ~/.config/digimobil-cli'                  # scp does not create the folder
-scp session.json server:~/.config/digimobil-cli/session.json   # then, on the server: chmod 600 that file
+ssh server 'install -d -m 700 ~/.config/digimobil-cli'  # keep the session private from the start
+scp /path/to/session.json server:~/.config/digimobil-cli/session.json  # local path: see the table below
+ssh server 'chmod 600 ~/.config/digimobil-cli/session.json'
 
-# C) Services and CI: environment variables (see below)
-DIGI_TOKEN=… DIGI_UUID=… DIGI_COOKIE='…' digi usage --json
+# C) Services and CI: inject DIGI_TOKEN, DIGI_UUID and DIGI_COOKIE through your secret store, then run:
+digi usage --json
 ```
 
 Untested: whether DIGI accepts a session created on one network (your home) and used from another (a server,
