@@ -105,6 +105,28 @@ def test_default_line_from_config(fake, logged_in) -> None:
     assert js(run("--json", "usage"))["line"]["msisdn"] == "600000002"
 
 
+def test_invoices_prepaid_only_account_explains_there_are_none(fake, logged_in) -> None:
+    from conftest import load
+
+    body = load("contracts.json")
+    body["data"]["getUserContracts"] = [c for c in body["data"]["getUserContracts"] if c["id"] == "500002"]
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=body)
+
+    for sub in ("list", "last", "next", "download"):
+        r = run("--json", "invoices", sub)
+        assert r.exit_code == 4, (sub, r.stderr)
+        err = json.loads(r.stderr)["error"]
+        assert "Prepaid contracts have no invoices" in err["message"] and "digi recharges" in err["hint"]
+    assert not any("invoices" in p or "invoice" in p.lower() for p in fake.paths())
+
+
+def test_invoices_explicit_prepaid_contract_is_rejected(fake, logged_in) -> None:
+    r = run("--json", "invoices", "list", "--contract", "500002")
+    assert r.exit_code == 4
+    assert "Prepaid contracts have no invoices" in json.loads(r.stderr)["error"]["message"]
+    assert "/v2/contract/500002/invoices" not in fake.paths()
+
+
 def test_invoices(fake, logged_in, tmp_path: Path) -> None:
     r = run("--json", "invoices", "list", "-n", "3")
     assert r.exit_code == 0, r.stderr

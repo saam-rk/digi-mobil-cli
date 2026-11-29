@@ -45,6 +45,9 @@ or the `#` shown by `digi lines`. If you omit it, `default_line` (`digi config`)
 | `digi invoices download [INVOICE] [-c C] [-o DIR] [--details] [--overwrite]` | Downloads the PDF (the latest invoice by default) |
 | `digi recharges [LINE] [--days N] [--last]` | Prepaid top-ups |
 
+Prepaid contracts have no invoices: `digi invoices …` only works with postpaid contracts. On a prepaid-only
+account it exits with code 4 and points to `digi recharges`.
+
 ## Line
 
 | Command | What it does |
