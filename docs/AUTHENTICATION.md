@@ -76,7 +76,11 @@ flag to skip the consent question.
   crash is deleted on the next run once it is older than two hours.
 - **Edge.** Chrome, Chromium and Brave are preferred. A new Edge profile may offer, or try, to sign in to Edge with
   your Windows/Microsoft account; that is Edge's own browser sign-in, not your usual profile, and the CLI ignores
-  it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser.
+  it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser. On at
+  least one Windows 11 computer, the temporary Edge profile could not be deleted afterwards (the CLI prints its
+  path); prefer Chrome there. See *Manual tests of the browser sign-in* in `CONTRIBUTING.md`.
+- **Extensions from security software.** Antivirus or other installed programs can register their own browser
+  extension for every profile, so it may also appear in the "empty" sign-in window.
 - **Platforms.** Chrome, Edge, Chromium and Brave on Windows, macOS and Linux. Firefox is not supported. Snap or
   Flatpak browsers on Linux may be unable to use the temporary folder; use `DIGI_BROWSER` or `--paste`. Which
   combinations have been tested by hand is tracked in `CONTRIBUTING.md` (*Manual tests of the browser sign-in*).

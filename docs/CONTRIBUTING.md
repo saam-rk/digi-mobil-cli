@@ -56,7 +56,7 @@ result.
 | System | Browser | Result | Date |
 |--------|---------|--------|------|
 | Windows 11 | Chrome | Passed (CLI and app) | 2026-11-29 |
-| Windows 11 | Edge | Pending | |
+| Windows 11 | Edge | **Clean-up fails.** Sign-in works and Edge did not sign in with the Microsoft account, but the profile's `Default` folder cannot be deleted (see below) | 2026-11-29 |
 | macOS | Chrome / Edge / Brave | Pending | |
 | Linux | Chrome / Chromium (native package) | Pending | |
 | Linux | Snap or Flatpak browser | Pending (may not work, see `AUTHENTICATION.md`) | |
@@ -95,7 +95,8 @@ Have a working session saved before you start (`uv run digi home`), so you can c
 1. **Consent.** It names the right browser. Answering `N` (or just `Enter`) opens no window and falls back to
    pasting; `Ctrl+C` there leaves the saved session as it was.
 2. **Isolated window.** A separate window opens on the Mi DIGI sign-in page with an empty profile: no bookmarks,
-   extensions, history or signed-in accounts. Your usual browser windows, if open, are not touched.
+   extensions, history or signed-in accounts. Your usual browser windows, if open, are not touched. Security
+   software can register its own extension for every profile, even a new one: note any extension you see.
 3. **Sign in.** Sign in yourself (2FA and captcha if DIGI asks). The CLI continues by itself, the window closes and
    `uv run digi auth status` and `uv run digi home` work. If DIGI's anti-bot protection rejects the window, note it:
    that is a limit, not something to work around.
@@ -114,6 +115,13 @@ Check exit codes with `echo $LASTEXITCODE` (PowerShell) or `echo $?` (macOS/Linu
 
 ### Per browser and system
 
+- **Edge, known problem (Windows 11, 2026-11-29).** After the window closes, everything is deleted except the
+  profile's `Default` folder. Every program other than Edge gets *access denied* inside it, even with explicit full
+  control, so `digi auth login` warns and leaves it. Ruled out: open files (Restart Manager), folder permissions
+  (also with an inherited ACL or an explicit ACE) and extensions (`--disable-extensions`). It reproduces on
+  `about:blank` without contacting DIGI. Chrome on the same computer cleans up fine. The machine runs ESET Security,
+  which also registers its extensions for new Edge profiles; whether it causes the denial is not confirmed. Until
+  this is solved, the leftover folder may hold a copy of the session.
 - **Edge.** A new profile may show a welcome page or offer to sign in to Edge with your Microsoft/Windows account.
   Decline it and note whether it signed in on its own: the CLI ignores it (only `*.digimobil.es` cookies are kept),
   but it should be recorded. Check that your usual Edge windows stay open when the sign-in window closes.
