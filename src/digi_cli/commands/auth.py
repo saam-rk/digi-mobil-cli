@@ -161,8 +161,9 @@ def login_(
 ) -> None:
     """Sign in on Mi DIGI in a separate browser window and save the verified session.
 
-    Asks for your consent first. With --paste, --no-browser, --uuid, --no-verify or when standard input is not a
-    terminal, it asks you to paste the session instead (as `digi auth import`).
+    Asks for your consent first. With --paste, --no-browser, --uuid, --no-verify, when standard input is not a
+    terminal or without a graphical display (a server, SSH), it asks you to paste the session instead (as
+    `digi auth import`).
     """
     if _interactive() and not (paste or no_browser or uuid or not verify):
         exe = _pick_browser()

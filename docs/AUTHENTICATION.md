@@ -138,8 +138,9 @@ The CLI accepts any of these formats and works out which one it is:
 
 ## On a server or over SSH (no desktop)
 
-Every command and the app (`digi`) work in a terminal without a desktop, also over SSH. Only the sign-in changes:
-no browser window can open there. On Linux, when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set, `digi auth login`
+The commands and the app (`digi`) only need a terminal, so they are expected to work without a desktop, also over
+SSH (not yet tested by hand: see *Manual tests of the browser sign-in* in `CONTRIBUTING.md`). Only the sign-in
+changes: no browser window can open there. On Linux, when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set, `digi auth login`
 and the app's sign-in screen skip the window, do not open any other browser either (Python would otherwise start a
 text browser such as `lynx` or `w3m`, which cannot run Mi DIGI) and print the sign-in URL. If `BROWSER` is set, as
 some remote editors do to open links on your own computer, it is still used.
@@ -151,6 +152,7 @@ Pick one:
 digi auth login --no-browser
 
 # B) Sign in on your own computer with `digi auth login`, then copy the session file to the server
+ssh server 'mkdir -p ~/.config/digimobil-cli'                  # scp does not create the folder
 scp session.json server:~/.config/digimobil-cli/session.json   # then, on the server: chmod 600 that file
 
 # C) Services and CI: environment variables (see below)

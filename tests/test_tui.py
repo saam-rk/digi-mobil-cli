@@ -535,8 +535,11 @@ def test_browser_sign_in_without_a_display_asks_to_paste(fake, fake_browser, mon
         await pilot.pause()
         assert isinstance(app.screen, LoginScreen)  # no consent dialog: there is nothing to open
         assert "No graphical display" in plain(app.screen.query_one("#login-status", Static).content)
+        notes: list[str] = []
+        monkeypatch.setattr(app, "notify", lambda message, **kw: notes.append(str(message)))
         await pilot.press("ctrl+o")  # conftest fails the test if this reaches webbrowser.open
         await pilot.pause()
+        assert notes and "Open it yourself" in notes[-1] and config.WEB_LOGIN_URL in notes[-1]
 
     run_app(scenario)
     assert not window.opened.is_set() and fake.calls == []
