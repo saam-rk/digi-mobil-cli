@@ -1,17 +1,17 @@
-"""Generate SVG screenshots of the CLI using SYNTHETIC data (tests/fixtures) for the documentation.
+"""Generate SVG screenshots of the CLI and the app using SYNTHETIC data (tests/fixtures) for the documentation.
 
-Usage:  uv run python scripts/render_demo.py  →  docs/assets/*.svg
+Usage:  uv run python scripts/render_demo.py  →  docs/assets/*.svg (commands) and docs/assets/tui-*.svg (app)
 """
 
 from __future__ import annotations
 
-import base64
+import asyncio
 import json
 import os
 import sys
 import tempfile
-import time
-from pathlib import Path
+from datetime import date
+from pathlib import Path, PurePosixPath
 
 import httpx
 
@@ -56,16 +56,32 @@ def handler(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=json.loads((FIXTURES / name).read_text(encoding="utf-8")))
 
 
-def fake_jwt() -> str:
-    def b64(d: dict) -> str:
-        return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+# Fixed "today" and clock: the screenshots do not change with the day they are generated (12 days left of the
+# synthetic November period) and never show the folder of whoever runs the script.
+DEMO_TODAY = date(2026, 11, 18)
+DEMO_TIME = "10:42"
 
-    return f"{b64({'alg': 'HS256'})}.{b64({'exp': int(time.time()) + 86400 * 21})}.sig"
+
+class DemoDate(date):
+    @classmethod
+    def today(cls) -> date:
+        return DEMO_TODAY
+
+
+def freeze_demo_values() -> None:
+    from digi_cli import models, ui
+    from digi_cli.tui import sections, service
+
+    for module in (models, ui, service):
+        module.date = DemoDate  # type: ignore[attr-defined]
+    ui.now_hm = sections.now_hm = lambda: DEMO_TIME  # type: ignore[assignment]
+    sections.downloads_dir = lambda: PurePosixPath("~/Downloads")  # type: ignore[assignment]
 
 
 def main() -> None:
     os.environ["DIGI_CONFIG_DIR"] = tempfile.mkdtemp()
-    os.environ["DIGI_TOKEN"] = fake_jwt()
+    # Opaque, like a real Mi DIGI token (not a JWT): the app shows no expiry, as with a real account.
+    os.environ["DIGI_TOKEN"] = "0" * 40
     os.environ["DIGI_UUID"] = "demo-uuid-0000"
 
     import contextlib
@@ -79,6 +95,7 @@ def main() -> None:
     common.TRANSPORT_FACTORY = lambda: httpx.MockTransport(handler)
     output.working = lambda *a, **k: contextlib.nullcontext()  # no spinner in the screenshots
     common.MIN_INTERVAL = 0
+    freeze_demo_values()
 
     out_dir = ROOT / "docs" / "assets"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -108,6 +125,51 @@ def main() -> None:
         svg = rec.export_svg(title=f"digi {' '.join(args)}", theme=DIGI_TERMINAL)
         (out_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
         print(f"✓ docs/assets/{name}.svg")
+
+    render_tui(out_dir)
+
+
+# Section key in the app (1…9) → file name. Same synthetic account as the command screenshots.
+TUI_SHOTS = {"1": "tui-home", "2": "tui-usage", "3": "tui-invoices", "5": "tui-lines"}
+TUI_SIZE = (120, 36)
+TUI_LOGIN_SIZE = (120, 42)  # the sign-in screen is taller: show it whole
+
+
+def render_tui(out_dir: Path) -> None:
+    from textual.pilot import Pilot
+
+    from digi_cli.tui.app import DigiApp
+
+    async def settle(app: DigiApp, pilot: Pilot[None]) -> None:
+        for _ in range(3):
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+        await pilot.pause()
+
+    async def signed_in() -> None:
+        app = DigiApp()
+        async with app.run_test(size=TUI_SIZE) as pilot:
+            await settle(app, pilot)
+            for key, name in TUI_SHOTS.items():
+                await pilot.press(key)
+                await settle(app, pilot)
+                save(name, app.export_screenshot(title="digi"))
+
+    async def signed_out() -> None:
+        app = DigiApp()
+        async with app.run_test(size=TUI_LOGIN_SIZE) as pilot:
+            await settle(app, pilot)
+            save("tui-login", app.export_screenshot(title="digi"))
+
+    def save(name: str, svg: str) -> None:
+        (out_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
+        print(f"✓ docs/assets/{name}.svg")
+
+    asyncio.run(signed_in())
+    # Without a session the app opens on the sign-in screen.
+    for var in ("DIGI_TOKEN", "DIGI_UUID"):
+        os.environ.pop(var, None)
+    asyncio.run(signed_out())
 
 
 if __name__ == "__main__":
