@@ -34,7 +34,8 @@ def lines(
 ) -> None:
     """All your lines and products (mobile, fiber, landline, TV). The # works as LINE in other commands."""
     with client() as c, output.working():
-        data = all_lines(fetch_contracts(c))
-    if kind:
-        data = [ln for ln in data if ln.kind == kind.lower()]
-    output.emit(data, render_lines)
+        everything = all_lines(fetch_contracts(c))
+    # The # is the position in the full list, so it keeps working as LINE after filtering.
+    numbered = [(i, ln) for i, ln in enumerate(everything, 1) if not kind or ln.kind == kind.lower()]
+    numbers = [i for i, _ in numbered]
+    output.emit([ln for _, ln in numbered], lambda con, data: render_lines(con, data, numbers))

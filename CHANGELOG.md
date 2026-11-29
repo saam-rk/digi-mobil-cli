@@ -7,6 +7,13 @@
   only on demand), Fiber, Notifications and Account; sign-in screen with hidden paste and verification.
 - One client and one lock for the whole app: requests keep the CLI pacing, never run in parallel and are only
   made when a section is opened or refreshed.
+- `skills/digi/SKILL.md`: a skill so Claude Code can answer questions about the account with `digi`.
+- `docs/JSON.md`: field-by-field reference of the JSON output, with a test that fails if a field is left out.
+- `--raw` and `digi raw` redact secrets and personal data (DNI, email, PUK, uuid, tokens) like the `--verbose` log.
+- A `LINE` that points to another kind of product fails with exit 2 instead of being queried as the wrong kind;
+  a `default_line` of another kind falls back to the first line of the kind. `digi lines --kind` keeps the `#`
+  of the full list.
+- Prepaid usage reads the end of the bundle from `estimatedTerminationDate`, since DIGI sends no billing period.
 
 ## 0.1.0 · 2026-11-28
 

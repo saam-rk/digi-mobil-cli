@@ -13,7 +13,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from digi_cli.errors import ApiChanged
-from digi_cli.redact import mask_document
+from digi_cli.redact import mask_document, redact
 
 # -- utilities ----------------------------------------------------------------
 
@@ -136,8 +136,7 @@ def _iso(d: date | None) -> str | None:
 class Model:
     def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
         out = asdict(self)  # type: ignore[call-overload]
-        if not include_raw:
-            _strip_raw(out)
+        _strip_raw(out) if not include_raw else _redact_raw(out)
         return out
 
 
@@ -149,6 +148,19 @@ def _strip_raw(obj: Any) -> None:
     elif isinstance(obj, list):
         for v in obj:
             _strip_raw(v)
+
+
+def _redact_raw(obj: Any) -> None:
+    """``raw`` keeps DIGI's shape for debugging, with secrets and personal data redacted like the logs."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k == "raw":
+                obj[k] = redact(v)
+            else:
+                _redact_raw(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _redact_raw(v)
 
 
 # -- account ----------------------------------------------------------------------
@@ -390,7 +402,10 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     unlimited = (frontend or "") in UNLIMITED_FRONTEND_IDS
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
+    # Prepaid lines send no billing period: the current bundle ends on estimatedTerminationDate.
     end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    if end is None and line.is_prepaid:
+        end = parse_date(data.get("estimatedTerminationDate"))
     today = today or date.today()
     days_left = (end - today).days if end else None
     if days_left is not None:

@@ -38,7 +38,7 @@ flowchart LR
 
 ## Output contract
 
-- **stdout**: only the result. In JSON it is a stable object (usage includes `fetched_at`) and, with `--raw`, the `raw` block with the original response.
+- **stdout**: only the result. In JSON it is a stable object (usage includes `fetched_at`) and, with `--raw`, the `raw` block with the original response (secrets and personal data redacted).
 - **stderr**: errors and warnings. With `--json`, the error is JSON too:
 
 ```json

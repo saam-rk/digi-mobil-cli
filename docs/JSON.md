@@ -1,0 +1,305 @@
+# JSON output reference
+
+What each command prints with `--json` (or whenever stdout is not a terminal). It is written for scripts and AI
+agents: it tells you which field answers which question and where the traps are.
+
+The examples come from the synthetic fixtures in `tests/fixtures/`, not from a real account.
+
+## General rules
+
+- **stdout** carries only the result; **stderr** carries errors (as JSON). With `--verbose`, stderr also gets
+  the request log, which is not JSON.
+- Fields are always present. A value DIGI did not send is `null` (masked fields such as `document` are `""`);
+  it is never dropped from the object.
+- Dates are ISO strings: `YYYY-MM-DD` for days, `YYYY-MM-DDTHH:MM:SS+00:00` for timestamps (UTC).
+- Money is a number in euros (`*_eur`). Data is a number in GB (`*_gb`; MB and KB are converted).
+- Masked values (DNI/NIE, PUK, uuid, token) start with `•` characters and keep only the last digits.
+- `--raw` includes the source data in models that have a `raw` field. Recognized sensitive fields (such as
+  `documentNumber`, `email`, `puk`, `uuid` and `token`) are replaced with `«redacted»`, even when the field holds
+  a whole object. The rest is not anonymized: names, addresses and phone numbers may remain.
+- The normalizers were built against synthetic responses and will be adjusted with real accounts (see
+  `ROADMAP.md`, 0.2). Expect new fields; this file and its test change with them.
+
+## Errors
+
+For errors raised by a command, stdout is empty, the exit code is non-zero and stderr carries one JSON line.
+Argument-parser errors (such as unknown options or out-of-range values) instead print usage text on stderr (exit 2). Two exceptions report
+through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_in": false}`) and `digi doctor`
+(exit 1, its list of checks).
+
+```json
+{"error": {"code": "auth_expired", "message": "The Mi DIGI session has expired.", "exit_code": 3, "hint": "Sign in again on the website and run: digi auth login"}}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `error.code` | string | Stable identifier: `error`, `usage`, `auth_missing`, `auth_expired`, `not_found`, `upstream`, `network`, `api_changed`, `blocked` |
+| `error.message` | string | Human-readable description |
+| `error.exit_code` | int | Same as the process exit code |
+| `error.hint` | string | Optional. What to do next |
+| `error.details` | object | Optional. Extra context (for example the HTTP status) |
+
+| Exit | `code` | What to do |
+|-----:|--------|------------|
+| 1 | `error` | Unclassified. Report the message |
+| 2 | `usage` | Wrong arguments, a line selector that matches several lines, or a line of the wrong kind |
+| 3 | `auth_missing` / `auth_expired` | The person must run `digi auth login` in their own terminal |
+| 4 | `not_found` | No such line, contract or invoice (also: invoices of a prepaid contract) |
+| 5 | `upstream` | DIGI returned an error. Try later |
+| 6 | `network` | No connection, DNS or timeout |
+| 7 | `api_changed` | DIGI's response has an unexpected shape |
+| 8 | `blocked` | 403, 429 or captcha. Stop: do not retry |
+
+## Shared objects
+
+### Line
+
+Every product in the account: a mobile, a fiber connection, a landline, TV or storage.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string | Package ID. Valid as `LINE` in other commands |
+| `contract_id` | string \| null | Contract it belongs to |
+| `kind` | string | `mobile`, `fiber`, `landline`, `tv`, `storage` or `other` |
+| `kind_label` | string | `Mobile`, `Fiber`, `Landline`, `TV`, `Storage` or `Other` |
+| `type_code` | string \| null | DIGI's numeric product type (`2` = mobile, `1` = fiber…) |
+| `msisdn` | string \| null | Phone number, without `+34`. `null` for fiber and TV |
+| `alias` | string \| null | Name the person gave the line in Mi DIGI |
+| `product` | string \| null | Plan name, e.g. `Combo 50 GB` |
+| `frontend_id` | string \| null | DIGI's internal product ID. `29`…`33` are unlimited-data plans |
+| `is_prepaid` | bool | Prepaid line |
+| `status` | string \| null | Status as DIGI reports it |
+
+### Contract
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string | Contract ID. Valid as `--contract` |
+| `alias` | string \| null | Name given in Mi DIGI |
+| `number` | string \| null | Contract number shown on invoices |
+| `status` | string \| null | Status as DIGI reports it |
+| `is_prepaid` | bool \| null | Prepaid contract (it has top-ups, not invoices) |
+| `lines` | [Line] | Products of the contract |
+
+### Invoice
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string \| null | Invoice ID. Valid as `INVOICE` in `invoices download` |
+| `date` | string \| null | Issue date |
+| `amount_eur` | number \| null | Total amount |
+| `status` | string \| null | Raw DIGI status: `paid`, `unpaid`, `partiallyPayed`, `nextPayment`… |
+| `status_label` | string | `Paid`, `Pending`, `Partially paid`, `Upcoming` (or the raw status) |
+| `has_pdf` | bool | DIGI offers a PDF |
+| `url` | string \| null | PDF URL. It needs the session: use `invoices download`, not a plain HTTP client |
+| `detail_urls` | [string] | URLs of the usage breakdown PDFs |
+
+## Commands
+
+### `digi usage [LINE]` → object · `digi usage --all` → array
+
+The answer to "how many GB do I have left?". Without `LINE` it uses `default_line` or the **first** mobile line.
+With `--all` it returns one object per mobile line, in the same order as `digi lines`.
+
+```json
+{
+  "line": { "id": "9001", "msisdn": "600000001", "alias": "Mi móvil", "product": "Combo 50 GB", "...": "..." },
+  "unlimited": false,
+  "buckets": [
+    { "kind": "product", "label": "Plan", "remaining_gb": 31.4, "total_gb": 50.0, "unit": "GB", "percent_left": 62.8, "used_gb": 18.6 },
+    { "kind": "accumulated", "label": "Rollover", "remaining_gb": 62.5, "total_gb": 70.0, "unit": "GB", "percent_left": 89.3, "used_gb": 7.5 },
+    { "kind": "extra", "label": "Extra", "remaining_gb": 0.5, "total_gb": 1.0, "unit": "GB", "percent_left": 50.0, "used_gb": 0.5 }
+  ],
+  "remaining_gb": 94.4,
+  "total_gb": 121.0,
+  "billing_start": "2026-11-01",
+  "billing_end": "2026-11-30",
+  "days_left": 1,
+  "balance_eur": 0.0,
+  "is_blocked": false,
+  "extra_charges_eur": { "call": 0.0, "sms": 0.15, "data": 0.0 },
+  "fetched_at": "2026-11-29T01:07:10+00:00"
+}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `line` | Line | The line queried |
+| `unlimited` | bool | Unlimited-data plan. **Check it first**: see the trap below |
+| `buckets` | [Bucket] | Data allowances. Empty on unlimited plans |
+| `remaining_gb` | number | GB left, adding up **all** buckets (plan + rollover + extra) |
+| `total_gb` | number | Total GB of all buckets |
+| `billing_start` | string \| null | First day of the current billing period. May be `null` on prepaid lines |
+| `billing_end` | string \| null | Last day of the current billing period. On prepaid lines, the day the current bundle ends (`estimatedTerminationDate`) |
+| `days_left` | int \| null | Days until `billing_end` (0 on the last day) |
+| `balance_eur` | number \| null | Balance (prepaid) |
+| `is_blocked` | bool \| null | The line is blocked |
+| `extra_charges_eur` | object | Out-of-plan spending this period, by type. **Open-ended keys** (`call`, `sms`, `data`… as DIGI sends them) |
+| `fetched_at` | string | When the CLI asked DIGI (UTC) |
+
+Bucket:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `kind` | string | `product` (the plan), `accumulated` (GB rolled over from previous months) or `extra` (bought bundles) |
+| `label` | string | `Plan`, `Rollover` or `Extra` |
+| `remaining_gb` | number | GB left in this bucket |
+| `total_gb` | number | Size of the bucket |
+| `unit` | string | Always `GB` |
+| `percent_left` | number | `remaining_gb / total_gb` as a percentage, one decimal |
+| `used_gb` | number | `total_gb - remaining_gb` |
+
+> [!IMPORTANT]
+> **Unlimited plans** return `unlimited: true`, `buckets: []`, `remaining_gb: 0` and `total_gb: 0`. That means
+> "no limit", not "nothing left".
+
+### `digi home` → object
+
+Everything at once. It makes several requests: for a single question prefer the specific command.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `account` | Account \| null | As in `digi me`. `null` if it could not be read (see `warnings`) |
+| `lines` | [Line] | All products |
+| `usage` | [Usage] | Usage of the first mobile lines (`--max-lines`, 4 by default) |
+| `last_invoices` | [{`contract_id`, `invoice`}] | Latest invoice of each postpaid contract |
+| `warnings` | [string] | Parts that failed without stopping the summary |
+
+### `digi me` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `client_id` | string \| null | Customer ID |
+| `name` | string \| null | First name |
+| `last_name` | string \| null | Surnames |
+| `username` | string \| null | Mi DIGI user name |
+| `email` | string \| null | Email |
+| `phone_contact` | string \| null | Contact phone |
+| `document` | string \| null | DNI/NIE, masked (`•••••000T`) unless `--reveal`. `""` if DIGI sent none |
+| `is_titular` | bool \| null | The person is the account holder |
+| `commercial_communications` | bool \| null | Accepts commercial communications |
+
+### `digi contracts` → [Contract] · `digi lines [--kind K]` → [Line]
+
+`lines` is the flat list of every product, in the order used by the `#` selector. A `#` (or any selector) that
+points to a product of another kind fails with exit 2: `digi usage 3` on a fiber line does not query it.
+
+### `digi invoices list` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `contract` | Contract | The contract queried (the configured `default_contract`, otherwise the first postpaid one) |
+| `invoices` | [Invoice] | Newest first. `--status unpaid` keeps the pending ones |
+
+### `digi invoices last` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `contract` | Contract | The contract queried |
+| `invoice` | Invoice | The latest issued invoice |
+
+### `digi invoices next` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `contract` | Contract | The contract queried |
+| `estimate.amount_eur` | number \| null | Estimated amount of the next invoice |
+| `estimate.period_start` | string \| null | Start of the period it covers |
+| `estimate.period_end` | string \| null | End of the period it covers |
+| `estimate.issue_date` | string \| null | Expected issue date |
+
+### `digi invoices download` → object
+
+It writes files to disk (`-o DIR`, the current folder by default) and never overwrites unless `--overwrite`.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `invoice` | Invoice | The invoice downloaded |
+| `files` | [{`file`, `bytes`, `skipped`}] | Path written, size, and `skipped: true` if it already existed |
+
+### `digi recharges` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `title` | string | `Latest top-up` or `Top-ups · last N days` |
+| `recharges` | [Recharge] | Newest first |
+| `recharges[].date` | string \| null | Date of the top-up |
+| `recharges[].amount_eur` | number \| null | Amount |
+| `recharges[].msisdn` | string \| null | Line topped up |
+| `recharges[].method` | string \| null | Payment method as DIGI reports it |
+
+### `digi services [LINE]` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `line` | Line | The line queried |
+| `services` | [Service] | One per service DIGI reports |
+| `services[].key` | string | Identifier. **Open-ended**: `voicemail`, `callwaiting`, `callnotification`, `roaming`, `commercialcallsblock`, `callsto118`… |
+| `services[].label` | string | Readable name |
+| `services[].active` | bool \| null | The service is on |
+
+### `digi puk [LINE]` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `line` | Line | The line queried |
+| `puk` | string | PUK, masked (`••••78`) unless `--reveal` |
+| `revealed` | bool | `--reveal` was used |
+
+### `digi fiber [LINE]` → object
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `line` | Line | The fiber line |
+| `speed` | string \| null | Contracted speed, e.g. `1000 Mb` |
+| `address` | string \| null | Installation address |
+| `status` | string \| null | Service status as DIGI reports it |
+| `router_model` | string \| null | Router model |
+| `router_serial` | string \| null | Router serial number |
+| `wifi_ssid` | string \| null | Wi-Fi network name |
+| `extras` | object | Other simple values DIGI sends about the connection. **Open-ended keys** (e.g. `technology`) |
+
+### `digi notifications` → [Notification]
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `id` | string \| null | Notification ID |
+| `date` | string \| null | Date sent |
+| `title` | string \| null | Subject |
+| `body` | string \| null | Text |
+| `read` | bool \| null | Already read |
+
+### `digi auth status` → object
+
+Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
+A successful offline check does not prove DIGI will accept the token or cookies.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `logged_in` | bool | There is a session and it has not expired |
+| `source` | string | `file` (saved by `auth login`) or `env` (`DIGI_TOKEN`) |
+| `uuid` | string | Masked user uuid |
+| `token` | string \| null | Masked token |
+| `cookies` | [string] | Names of the imported cookies (not their values) |
+| `imported_at` | string \| null | When the session was imported |
+| `expires_at` | string \| null | Expiry, only known when the token is a JWT |
+| `expires_in_days` | number \| null | Days until `expires_at` |
+
+Without a session it prints only `{"logged_in": false}`.
+
+### `digi doctor` → array
+
+One object per check: `name`, `status` (`ok`, `warn`, `fail` or `skip`) and `detail`. Exit 1 if any check
+fails.
+
+### Other commands
+
+| Command | Output |
+|---------|--------|
+| `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI) and `saved_to` (local session path) |
+| `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
+| `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract"}, "path"}` |
+| `digi version` | `{"name", "version", "official", "python"}` |
+| `digi` (no command) | `{"name", "version", "help"}` |
+| `digi theme` | The palette: `{"<color name>": "#rrggbb"}` |
+| `digi raw PATH` | DIGI's response unnormalized, with secrets and personal data `«redacted»` |

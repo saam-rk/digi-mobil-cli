@@ -170,3 +170,20 @@ def test_unwrap_result_items() -> None:
     assert unwrap({"data": {"_result": {"items": [1, 2]}}}) == [1, 2]
     assert unwrap({"data": {"_result": {"a": 1}}}) == {"a": 1}
     assert unwrap({"data": [3]}) == [3]
+
+
+def test_prepaid_usage_ends_at_the_estimated_termination_date() -> None:
+    # Real prepaid shape: no billing period, only the date the current bundle ends.
+    data = body("prepaid_mobile.json")
+    data.update(
+        startBillingPeriod=None,
+        endBillingPeriod=None,
+        estimatedTerminationDate={"year": "2026", "month": "12", "day": "05", "hour": "23", "minute": "59"},
+    )
+    line = parse_contracts(body("contracts.json", "getUserContracts"))[1].lines[0]
+    u = parse_usage(data, line, today=date(2026, 11, 29))
+    assert (u.billing_start, u.billing_end, u.days_left) == (None, "2026-12-05", 6)
+
+    postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    u = parse_usage(data, postpaid, today=date(2026, 11, 29))
+    assert (u.billing_end, u.days_left) == (None, None)
