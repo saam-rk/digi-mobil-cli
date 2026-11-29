@@ -59,8 +59,9 @@ digi home
 
 The CLI **never asks for your password** and does not try to get around DIGI's captcha: you sign in yourself on
 DIGI's website (2FA and captcha included) in a window with an empty profile, and the CLI keeps the verified session.
-No browser on that machine? `digi auth login --paste` imports the Cookie header copied from DevTools. Why, and step
-by step: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
+No browser on that machine? `digi auth login --paste` imports the Cookie header copied from DevTools. On a server
+or over SSH without a desktop, `digi auth login` goes straight to pasting. Why, and step by step:
+[`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
 
 ## For scripts and agents
 

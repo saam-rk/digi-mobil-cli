@@ -60,6 +60,7 @@ result.
 | macOS | Chrome / Edge / Brave | Pending | |
 | Linux | Chrome / Chromium (native package) | Pending | |
 | Linux | Snap or Flatpak browser | Pending (may not work, see `AUTHENTICATION.md`) | |
+| Linux server / SSH, no display | None (paste only) | Pending: `digi auth login` and the app's sign-in screen go straight to pasting | |
 
 Update this table in the PR that ran the checks.
 
