@@ -451,3 +451,133 @@ def test_digi_tui_without_a_terminal_is_a_usage_error() -> None:
     r = CliRunner().invoke(cli_app, ["--json", "tui"])
     assert r.exit_code == 2
     assert json.loads(r.stderr)["error"]["code"] == "usage"
+
+
+# -- sign in with a browser window (fake window, never a real browser) -----------------------------------------
+
+
+@pytest.fixture
+def fake_browser(monkeypatch):
+    """Install a FakeWindow as the sign-in window and return a setter for it."""
+    from conftest import FakeWindow
+    from digi_cli import browser
+
+    holder: dict[str, FakeWindow] = {}
+    monkeypatch.setattr(browser, "find_browser", lambda: Path("chrome"))
+    monkeypatch.setattr(browser, "open_window", lambda exe, url: holder["window"].factory(exe, url))
+
+    def install(window: FakeWindow) -> FakeWindow:
+        holder["window"] = window
+        return window
+
+    return install
+
+
+async def _consent(app: DigiApp, pilot: Pilot[None], accept: bool = True) -> None:
+    await pilot.press("ctrl+b")
+    await pilot.pause()
+    assert isinstance(app.screen, ConfirmScreen)
+    app.screen.query_one("#yes" if accept else "#no", Button).press()
+    await pilot.pause()
+
+
+def test_browser_sign_in_asks_first_then_saves_the_verified_session(fake, fake_browser) -> None:
+    from conftest import FakeWindow, signed_in_cookies
+
+    token = make_jwt()
+    window = fake_browser(FakeWindow([[], signed_in_cookies(token)]))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(app.screen, LoginScreen)
+        await _consent(app, pilot)
+        assert await asyncio.to_thread(window.closed.wait, 10)
+        await settle(app, pilot)
+        assert not isinstance(app.screen, LoginScreen)
+        assert "Hello, Ana" in title(app, "home")
+
+    run_app(scenario)
+    saved = json.loads(config.session_path().read_text(encoding="utf-8"))
+    assert saved["token"] == token and set(saved["cookies"]) == {"midigi", "sid"}
+
+
+def test_browser_sign_in_declined_opens_nothing(fake, fake_browser) -> None:
+    from conftest import FakeWindow
+
+    window = fake_browser(FakeWindow())
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await _consent(app, pilot, accept=False)
+        await settle(app, pilot)
+        assert isinstance(app.screen, LoginScreen)
+
+    run_app(scenario)
+    assert not window.opened.is_set() and fake.calls == []
+
+
+def test_browser_sign_in_cancel_keeps_the_old_session_and_the_ui_responsive(fake, fake_browser) -> None:
+    from conftest import FakeWindow
+
+    old = session.parse_import(midigi_cookie(make_jwt(sub="old")))
+    session.save(old)
+    window = fake_browser(FakeWindow([[]]))  # never signs in
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        app.action_login()
+        await pilot.pause()
+        await _consent(app, pilot)
+        assert await asyncio.to_thread(window.opened.wait, 5)
+        screen = app.screen
+        assert isinstance(screen, LoginScreen)
+        assert "Cancel" in str(screen.query_one("#browser-login", Button).label)
+        await pilot.press("escape")  # first Esc cancels the window, the screen stays
+        await pilot.pause()
+        assert app.screen is screen
+        assert "cancelled" in plain(screen.query_one("#login-status", Static).content)
+        assert await asyncio.to_thread(window.closed.wait, 5)
+        await pilot.press("escape")  # second Esc goes back
+        await pilot.pause()
+        assert not isinstance(app.screen, LoginScreen)
+
+    run_app(scenario)
+    saved = session.load(required=True)
+    assert saved and saved.token == old.token
+
+
+def test_browser_sign_in_window_closed_by_hand_shows_why(fake, fake_browser) -> None:
+    from conftest import FakeWindow
+
+    window = fake_browser(FakeWindow([[]], open_for=1))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await _consent(app, pilot)
+        assert await asyncio.to_thread(window.closed.wait, 5)
+        await settle(app, pilot)
+        assert isinstance(app.screen, LoginScreen)
+        status = plain(app.screen.query_one("#login-status", Static).content)
+        assert "window was closed" in status
+        assert not app.screen.query_one("#import", Button).disabled
+
+    run_app(scenario)
+    assert not config.session_path().exists()
+
+
+def test_quitting_during_browser_sign_in_closes_the_window(fake, fake_browser) -> None:
+    import time
+
+    from conftest import FakeWindow
+
+    window = fake_browser(FakeWindow([[]]))
+    app = DigiApp()
+
+    async def main() -> None:
+        async with app.run_test(size=(120, 36)) as pilot:
+            await settle(app, pilot)
+            await _consent(app, pilot)
+            assert await asyncio.to_thread(window.opened.wait, 5)
+            app.exit()  # quit while the window waits for the person
+
+    started = time.monotonic()
+    asyncio.run(main())
+    assert window.closed.wait(5)
+    assert time.monotonic() - started < 15
+    assert not config.session_path().exists()
