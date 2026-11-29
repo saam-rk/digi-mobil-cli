@@ -257,6 +257,53 @@ def test_digi_browser_must_exist(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     assert browser.find_browser() == exe
 
 
+def test_no_display_means_no_window_and_no_usual_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import webbrowser
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.delenv("DISPLAY")
+    # conftest makes webbrowser.open fail the test: a server must not start lynx or w3m in the terminal.
+    assert browser.has_display() is False
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+    # A failed remote-editor helper must not fall through to the default text browser. A second explicit
+    # choice should still work. Leave conftest's guard on the default webbrowser.open in place.
+    failed, remote = Mock(), Mock()
+    failed.open.return_value = False
+    remote.open.return_value = True
+    monkeypatch.setattr(webbrowser, "get", {"failed": failed, "remote": remote}.__getitem__)
+    monkeypatch.setenv("BROWSER", "failed")
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+    failed.open.assert_called_once_with(config.WEB_LOGIN_URL)
+    monkeypatch.setenv("BROWSER", f"failed{os.pathsep}remote")
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is True
+    remote.open.assert_called_once_with(config.WEB_LOGIN_URL)
+    monkeypatch.delenv("BROWSER")
+
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    assert browser.has_display() is True
+    for platform in ("win32", "darwin"):
+        monkeypatch.setattr(browser, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+        assert browser.has_display() is True
+
+
+def test_usual_browser_that_does_not_open_reports_false(monkeypatch: pytest.MonkeyPatch) -> None:
+    import webbrowser
+
+    monkeypatch.setattr(webbrowser, "open", lambda url: False)
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+    def broken(url: str) -> bool:
+        raise webbrowser.Error("no runnable browser")
+
+    monkeypatch.setattr(webbrowser, "open", broken)
+    assert browser.open_usual_browser(config.WEB_LOGIN_URL) is False
+
+
 def test_browser_names() -> None:
     assert browser.browser_name(Path("msedge.exe")) == "Edge"
     assert browser.browser_name(Path("google-chrome-stable")) == "Chrome"

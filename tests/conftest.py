@@ -94,6 +94,10 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(common, "MIN_INTERVAL", 0.0)
     monkeypatch.delenv("DIGI_BROWSER", raising=False)
+    # Same result on a desktop and on a headless CI runner: tests that need "no display" remove it themselves.
+    monkeypatch.setenv("DISPLAY", ":0")
+    for var in ("WAYLAND_DISPLAY", "BROWSER"):
+        monkeypatch.delenv(var, raising=False)
 
     def no_real_browser(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("a test tried to start a real browser")

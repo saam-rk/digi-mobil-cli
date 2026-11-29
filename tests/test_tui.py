@@ -520,6 +520,31 @@ def test_windows_edge_warning_precedes_app_consent(fake, monkeypatch) -> None:
     assert not fake.calls
 
 
+def test_browser_sign_in_without_a_display_asks_to_paste(fake, fake_browser, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from conftest import FakeWindow
+    from digi_cli import browser
+
+    window = fake_browser(FakeWindow())
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.delenv("DISPLAY")
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+b")
+        await pilot.pause()
+        assert isinstance(app.screen, LoginScreen)  # no consent dialog: there is nothing to open
+        assert "No graphical display" in plain(app.screen.query_one("#login-status", Static).content)
+        notes: list[str] = []
+        monkeypatch.setattr(app, "notify", lambda message, **kw: notes.append(str(message)))
+        await pilot.press("ctrl+o")  # conftest fails the test if this reaches webbrowser.open
+        await pilot.pause()
+        assert notes and "Open it yourself" in notes[-1] and config.WEB_LOGIN_URL in notes[-1]
+
+    run_app(scenario)
+    assert not window.opened.is_set() and fake.calls == []
+
+
 def test_browser_sign_in_declined_opens_nothing(fake, fake_browser) -> None:
     from conftest import FakeWindow
 

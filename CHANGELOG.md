@@ -10,6 +10,9 @@
 - `digi auth login --paste` (or `--no-browser`, or a pipe on standard input) keeps the manual Cookie-header import.
   `auth login` / `auth import` JSON gains `method` (`browser` or `paste`); new error codes `auth_timeout`,
   `cancelled` (exit 130) and `browser_unavailable`.
+- Without a graphical display (Linux with no `DISPLAY` or `WAYLAND_DISPLAY`: a server, a plain SSH login), sign-in
+  goes straight to pasting the session: no window that cannot open, and no text browser (`lynx`, `w3m`) taking over
+  the terminal. `BROWSER` is still honoured, and the sign-in URL is printed whenever no browser opened it.
 
 - Interactive app built with Textual: `digi` (in an interactive terminal) or `digi tui`. Sidebar with Home,
   Usage, Invoices (PDF download that never overwrites), Top-ups, Lines, Services & PUK (PUK requested and shown

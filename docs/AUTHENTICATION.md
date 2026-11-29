@@ -57,10 +57,11 @@ In the app (`digi`), the sign-in screen has the same thing: **Sign in with brows
 | You close the window, press `Ctrl+C` (`Esc` in the app) or quit the app | `cancelled` (exit 130) | Unchanged |
 | DIGI blocks the check (403, 429, captcha on the API) | `blocked` (exit 8), it stops at once | Unchanged |
 | No supported browser found, or it cannot be followed | Falls back to pasting the session (`browser_unavailable` if it fails after starting) | Unchanged |
+| No graphical display (Linux without `DISPLAY` or `WAYLAND_DISPLAY`) | No consent question, straight to pasting the session | Unchanged |
 
-The window is **only** used when you are at a terminal: if standard input is a pipe, or with `--paste`,
-`--no-browser`, `--uuid` or `--no-verify`, `digi auth login` asks you to paste the session as before. There is no
-flag to skip the consent question.
+The window is **only** used when you are at a terminal on a machine with a graphical display: if standard input is a
+pipe, with `--paste`, `--no-browser`, `--uuid` or `--no-verify`, or on a server without a desktop, `digi auth login`
+asks you to paste the session as before. There is no flag to skip the consent question.
 
 ### Limits you should know
 
@@ -134,6 +135,34 @@ The CLI accepts any of these formats and works out which one it is:
 - Value of the `midigi` cookie (URL-encoded JSON, or plain JSON).
 - A bare token (a JWT or an opaque value). In that case it also asks for the `uuid` (`--uuid`). Without the rest of
   the cookies DIGI will probably reject it.
+
+## On a server or over SSH (no desktop)
+
+The commands and the app (`digi`) only need a terminal, so they are expected to work without a desktop, also over
+SSH (not yet tested by hand: see *Manual tests of the browser sign-in* in `CONTRIBUTING.md`). Only the sign-in
+changes: no browser window can open there. On Linux, when neither `DISPLAY` nor `WAYLAND_DISPLAY` is set, `digi auth login`
+and the app's sign-in screen skip the window, do not open any other browser either (Python would otherwise start a
+text browser such as `lynx` or `w3m`, which cannot run Mi DIGI) and print the sign-in URL. If `BROWSER` is set, as
+some remote editors do to open links on your own computer, it is still used.
+
+Pick one:
+
+```bash
+# A) Sign in on your own computer (DevTools → Network → Cookie header, see above) and paste it on the server
+digi auth login --no-browser
+
+# B) Sign in on your own computer with `digi auth login`, then copy the session file to the server
+ssh server 'install -d -m 700 ~/.config/digimobil-cli'  # keep the session private from the start
+scp /path/to/session.json server:~/.config/digimobil-cli/session.json  # local path: see the table below
+ssh server 'chmod 600 ~/.config/digimobil-cli/session.json'
+
+# C) Services and CI: inject DIGI_TOKEN, DIGI_UUID and DIGI_COOKIE through your secret store, then run:
+digi usage --json
+```
+
+Untested: whether DIGI accepts a session created on one network (your home) and used from another (a server,
+especially in a data centre). If it does not, you get `auth_expired` (exit 3) or `blocked` (exit 8) and the CLI does
+not push further.
 
 ## What is stored and where
 
