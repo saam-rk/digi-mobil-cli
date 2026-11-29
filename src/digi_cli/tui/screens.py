@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 import webbrowser
-from typing import TYPE_CHECKING, ClassVar
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from rich.console import Group
 from rich.table import Table
@@ -16,28 +19,42 @@ from textual.containers import Center, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Footer, Input, Static
 
-from digi_cli import config, session
-from digi_cli.errors import AuthExpired, DigiError
+from digi_cli import browser, config, login, session
+from digi_cli.errors import DigiError
 from digi_cli.ui import banner
 
 if TYPE_CHECKING:
     from digi_cli.tui.app import DigiApp
 
-GUIDE = """[bold]1.[/] Press [digi.accent]Open Mi DIGI[/] and sign in with your browser as usual.
-[bold]2.[/] Open DevTools with [digi.accent]F12[/] → [bold]Network[/] and reload the page.
-[bold]3.[/] Click a [bold]GET[/] request to [digi.accent]midigi-backend-es[/] (not OPTIONS) →
-   Request Headers → [bold]cookie[/] → copy the whole value.
-[bold]4.[/] Paste it below and press [digi.accent]Enter[/].
-   It stays hidden and is only saved on this computer.
+GUIDE = """[bold]Recommended:[/] press [digi.accent]Sign in with browser[/]. A separate window with an empty profile
+opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues by itself.
+
+[bold]No browser on this computer?[/] Paste the session instead:
+[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).
+[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to
+   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.
+[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer.
 
 [muted]The app never asks for your password or tries to get around the captcha.[/]"""
 
+CONSENT = (
+    "A separate {browser} window opens on Mi DIGI with a new, empty profile: your usual browser profile, its "
+    "cookies and saved passwords are not used.\n\n"
+    "You sign in yourself on DIGI's website (2FA and captcha included). The app never sees your password or "
+    "codes and does not touch the page. Once DIGI accepts the session, the app keeps only the *.digimobil.es "
+    "cookies, closes the window and deletes the temporary profile.\n\n"
+    "While the window is open, its DevTools endpoint listens on 127.0.0.1: other programs running on this "
+    "computer could reach it.\n\n"
+    "It waits up to {minutes} min. Esc cancels and keeps your current session."
+)
+
 
 class LoginScreen(Screen[None]):
-    """Import the browser session, verify it with DIGI and save it."""
+    """Sign in with a browser window (or paste the session), verify it with DIGI and save it."""
 
     BINDINGS: ClassVar = [
         Binding("escape", "back", "Back"),
+        Binding("ctrl+b", "browser_login", "Sign in with browser"),
         Binding("ctrl+o", "open_browser", "Open Mi DIGI"),
         Binding("ctrl+q", "app.quit", "Quit"),
     ]
@@ -47,10 +64,11 @@ class LoginScreen(Screen[None]):
         self.message = message
         self.can_go_back = can_go_back
         self.importing = False
+        self.browser_cancel: threading.Event | None = None
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # Without a valid session there is nothing to go back to.
-        return self.can_go_back or action != "back"
+        # Without a valid session there is nothing to go back to; Esc still cancels a browser sign-in.
+        return self.can_go_back or action != "back" or self.browser_cancel is not None
 
     @property
     def digi_app(self) -> DigiApp:
@@ -69,11 +87,12 @@ class LoginScreen(Screen[None]):
                     classes="login-note",
                 )
             with Horizontal(classes="login-row"):
-                yield Button("Open Mi DIGI ↗", id="open-browser", variant="primary")
+                yield Button("Sign in with browser ↗", id="browser-login", variant="primary")
+                yield Button("Open Mi DIGI ↗", id="open-browser")
                 yield Static(Text(config.WEB_LOGIN_URL, style="muted"), id="login-url")
             yield Input(
                 password=True,
-                placeholder="Paste the Cookie header here (hidden)",
+                placeholder="Or paste the Cookie header here (hidden)",
                 id="cookie-input",
             )
             with Horizontal(classes="login-row"):
@@ -88,10 +107,34 @@ class LoginScreen(Screen[None]):
             self._status(self.message, "warn")
         self.query_one("#cookie-input", Input).focus()
 
+    def on_unmount(self) -> None:
+        # Leaving the screen or quitting the app closes the sign-in window.
+        self._cancel_browser()
+
     def _status(self, message: str, style: str = "muted") -> None:
         self.query_one("#login-status", Static).update(Text(message, style=style))
 
+    def _busy(self, busy: bool) -> None:
+        self.importing = busy
+        self.query_one("#import", Button).disabled = busy
+        button = self.query_one("#browser-login", Button)
+        running = self.browser_cancel is not None
+        button.label = "Cancel browser sign-in" if running else "Sign in with browser ↗"
+        button.variant = "error" if running else "primary"
+        button.disabled = busy and not running
+
+    def _cancel_browser(self) -> bool:
+        if self.browser_cancel is None:
+            return False
+        self.browser_cancel.set()
+        self.browser_cancel = None
+        return True
+
     def action_back(self) -> None:
+        if self._cancel_browser():
+            self._busy(False)
+            self._status("Browser sign-in cancelled. The saved session was not changed.", "warn")
+            return
         if self.can_go_back:
             self.workers.cancel_node(self)
             self.dismiss()
@@ -103,69 +146,135 @@ class LoginScreen(Screen[None]):
         except webbrowser.Error:
             self.app.notify(f"Open it yourself: {config.WEB_LOGIN_URL}", severity="warning")
 
+    # -- browser window ---------------------------------------------------------------------------------------
+    def action_browser_login(self) -> None:
+        if self.browser_cancel is not None:
+            self.action_back()
+            return
+        if self.importing:
+            return
+        try:
+            exe = browser.find_browser()
+        except DigiError as exc:
+            self._status(f"✗ {exc.message}\n→ Paste the Cookie header below instead.", "err")
+            return
+        if exe is None:
+            self._status(
+                "No Chrome, Edge or Chromium found (DIGI_BROWSER can point to one). "
+                "Paste the Cookie header below instead.",
+                "warn",
+            )
+            return
+        text = CONSENT.format(browser=browser.browser_name(exe), minutes=max(1, round(login.DEFAULT_TIMEOUT / 60)))
+
+        def answered(ok: bool | None) -> None:
+            if ok and not self.importing and self in self.app.screen_stack:
+                self._start_browser_login(exe)
+
+        self.app.push_screen(
+            ConfirmScreen("Sign in with a browser window", text, "Open window", variant="primary"), answered
+        )
+
+    def _start_browser_login(self, exe: Path) -> None:
+        cancel = threading.Event()
+        self.browser_cancel = cancel
+        self._busy(True)
+        self._status("Opening the sign-in window…", "digi.accent")
+        self.run_worker(
+            lambda: self._browser_login(exe, cancel), thread=True, group="browser-login", exit_on_error=False
+        )
+
+    def _browser_login(self, exe: Path, cancel: threading.Event) -> None:
+        def on_status(message: str) -> None:
+            if not cancel.is_set():
+                self._from_thread(self._status, message, "warn" if message.startswith("warning:") else "digi.accent")
+
+        try:
+            result = login.browser_login(
+                self.digi_app.service.verify,
+                cancel=cancel,
+                timeout=login.DEFAULT_TIMEOUT,
+                on_status=on_status,
+                executable=exe,
+            )
+        except login.LoginCancelled as exc:
+            if not cancel.is_set():  # the window was closed by hand
+                self._from_thread(self._failed, exc, cancel)
+            return
+        except DigiError as exc:
+            self._from_thread(self._failed, exc, cancel)
+            return
+        except Exception as exc:  # never crash the sign-in screen, never echo what the browser sent
+            error = DigiError(f"Unexpected error during the browser sign-in ({type(exc).__name__}).")
+            self._from_thread(self._failed, error, cancel)
+            return
+        if not cancel.is_set():
+            self._from_thread(self._done, result.session, result.name, cancel)
+
+    def _from_thread(self, fn: Callable[..., None], *args: Any) -> None:
+        with contextlib.suppress(RuntimeError):
+            self.app.call_from_thread(fn, *args)
+
+    # -- paste ------------------------------------------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "open-browser":
             self.action_open_browser()
+        elif event.button.id == "browser-login":
+            self.action_browser_login()
         elif event.button.id == "import":
             self._submit()
         elif event.button.id == "cancel":
+            self._cancel_browser()
             self.action_back()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self._submit()
 
     def _submit(self) -> None:
-        if self.importing:  # a second Enter while DIGI is checking the first one
+        if self.importing:  # a second Enter while DIGI checks the first one, or a browser sign-in is running
             return
         text = self.query_one("#cookie-input", Input).value
         if not text.strip():
             self._status("Paste the Cookie header first.", "warn")
             return
-        self.importing = True
-        self.query_one("#import", Button).disabled = True
+        self._busy(True)
         self._status("Checking the session with DIGI…", "digi.accent")
         self.run_worker(lambda: self._import(text), thread=True, exclusive=True, group="login", exit_on_error=False)
 
     def _import(self, text: str) -> None:
         try:
             sess = session.parse_import(text)
-            try:
-                name = self.digi_app.service.verify(sess)
-            except AuthExpired as exc:
-                if len(sess.cookies) > 1:
-                    raise
-                raise AuthExpired(
-                    "DIGI did not accept the session (401).",
-                    hint=(
-                        "Only the `midigi` cookie was pasted. Copy the full Cookie header instead: "
-                        "Network → a GET request to midigi-backend-es → Request Headers → cookie."
-                    ),
-                ) from exc
+            name = login.verify_pasted(sess, self.digi_app.service.verify)
         except DigiError as exc:
-            with contextlib.suppress(RuntimeError):
-                self.app.call_from_thread(self._failed, exc)
+            self._from_thread(self._failed, exc)
             return
         except Exception as exc:  # never crash the sign-in screen
-            with contextlib.suppress(RuntimeError):
-                self.app.call_from_thread(self._failed, DigiError(f"Unexpected error: {exc}"))
+            self._from_thread(self._failed, DigiError(f"Unexpected error: {exc}"))
             return
-        with contextlib.suppress(RuntimeError):
-            self.app.call_from_thread(self._done, sess, name)
+        self._from_thread(self._done, sess, name)
 
-    def _failed(self, exc: DigiError) -> None:
+    # -- outcome ----------------------------------------------------------------------------------------------
+    def _current(self, attempt: threading.Event | None) -> bool:
+        """Still on screen, and (for a browser sign-in) the attempt was not cancelled or replaced."""
         if self not in self.app.screen_stack:
+            return False
+        return attempt is None or (attempt is self.browser_cancel and not attempt.is_set())
+
+    def _failed(self, exc: DigiError, attempt: threading.Event | None = None) -> None:
+        if not self._current(attempt):
             return
-        self.importing = False
-        self.query_one("#import", Button).disabled = False
+        self.browser_cancel = None
+        self._busy(False)
         msg = f"✗ {exc.message}"
         if exc.hint:
             msg += f"\n→ {exc.hint}"
         self._status(msg, "err")
 
-    def _done(self, sess: session.Session, name: str | None) -> None:
+    def _done(self, sess: session.Session, name: str | None, attempt: threading.Event | None = None) -> None:
         # A thread can finish verification after the user cancelled the import.
-        if self not in self.app.screen_stack:
+        if not self._current(attempt):
             return
+        self.browser_cancel = None
         try:
             session.save(sess)
         except DigiError as exc:
@@ -221,11 +330,12 @@ class HelpScreen(ModalScreen[None]):
 class ConfirmScreen(ModalScreen[bool]):
     BINDINGS: ClassVar = [Binding("escape", "cancel", "Cancel")]
 
-    def __init__(self, title: str, message: str, confirm: str = "Confirm") -> None:
+    def __init__(self, title: str, message: str, confirm: str = "Confirm", variant: str = "error") -> None:
         super().__init__()
         self.title_text = title
         self.message = message
         self.confirm = confirm
+        self.variant = variant
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-card"):
@@ -233,7 +343,7 @@ class ConfirmScreen(ModalScreen[bool]):
             yield Static(Text(self.message))
             with Horizontal(classes="buttons"):
                 yield Button("Cancel", id="no")
-                yield Button(self.confirm, id="yes", variant="error")
+                yield Button(self.confirm, id="yes", variant=self.variant)  # type: ignore[arg-type]
 
     def on_mount(self) -> None:
         self.query_one("#no", Button).focus()

@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import getpass
 import sys
+import threading
 import webbrowser
+from pathlib import Path
 
 import typer
 from rich.text import Text
 
-from digi_cli import config, output, session
+from digi_cli import browser, config, login, output, session
 from digi_cli.commands.common import guard
-from digi_cli.errors import AuthExpired, NotAuthenticated, UsageError
+from digi_cli.errors import NotAuthenticated, UsageError
 from digi_cli.ui import card, render_auth_status
 
-app = typer.Typer(help="Mi DIGI session: guided login, import, status and logout.", no_args_is_help=True)
+app = typer.Typer(help="Mi DIGI session: browser sign-in, import, status and logout.", no_args_is_help=True)
 
-GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser (it opens now).
+GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser (it opens now, unless --no-browser).
 [bold]2.[/] Open DevTools with [digi.accent]F12[/].
 [bold]3.[/] Copy the session (recommended: the full Cookie header):
    [digi.accent]B[/]  Network → reload → a GET request to midigi-backend-es → Request Headers → [bold]cookie[/]
@@ -26,6 +28,20 @@ GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser (it opens now).
 [bold]4.[/] Paste it below. The input is [bold]hidden[/] and is not saved in your history.
 
 [muted]The CLI never asks for your password or tries to get around DIGI's captcha.[/]"""
+
+
+CONSENT = """digi will open Mi DIGI in a [bold]separate {browser} window[/] with a new, empty profile:
+
+• It does [bold]not[/] use your usual browser profile, its cookies or saved passwords.
+• You sign in yourself on DIGI's website (2FA and captcha included). digi never sees your password or codes
+  and does not touch the page.
+• Once DIGI accepts the session, digi keeps only the [bold]*.digimobil.es[/] cookies of that window, saves them
+  like `digi auth import` does, closes the window and deletes the temporary profile.
+• While the window is open, its DevTools endpoint listens on 127.0.0.1: other programs running on this computer
+  could reach it.
+
+It waits up to {minutes} min. [bold]Ctrl+C[/] cancels; your current session stays until the new one is verified.
+[muted]No browser? Answer no to paste the Cookie header instead (or use --paste).[/]"""
 
 
 def _verify(sess: session.Session) -> str | None:
@@ -43,22 +59,13 @@ def _do_import(text: str, uuid: str | None, verify: bool) -> None:
     name = None
     if verify:
         with output.working("Checking the session with DIGI…"):
-            try:
-                name = _verify(sess)
-            except AuthExpired as exc:
-                if len(sess.cookies) > 1:
-                    raise
-                missing = "Only the `midigi` cookie was imported." if sess.cookies else "No cookies were imported."
-                raise AuthExpired(
-                    "DIGI did not accept the session (401).",
-                    hint=(
-                        f"{missing} Sign in again and paste the full Cookie header "
-                        "(option B): Network → a GET request to midigi-backend-es → Request Headers → cookie."
-                    ),
-                    details=exc.details,
-                ) from exc
+            name = login.verify_pasted(sess, _verify)
+    _save_and_report(sess, name, verified=verify, method="paste")
+
+
+def _save_and_report(sess: session.Session, name: str | None, *, verified: bool, method: str) -> None:
     path = session.save(sess)
-    data = sess.public_dict() | {"verified": verify, "saved_to": str(path)}
+    data = sess.public_dict() | {"verified": verified, "method": method, "saved_to": str(path)}
     if output.STATE.json:
         output.print_json(data)
         return
@@ -80,14 +87,80 @@ def _read_secret(prompt: str) -> str:
     return getpass.getpass(prompt)
 
 
+def _interactive() -> bool:
+    """Someone at a terminal who can give consent and use a window (a pipe keeps the old paste behaviour)."""
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def _pick_browser() -> Path | None:
+    try:
+        exe = browser.find_browser()
+    except browser.BrowserUnavailable as exc:
+        output.note(f"{exc.message} Paste the session instead.", "warn")
+        return None
+    if exe is None:
+        output.note("No Chrome, Edge or Chromium found (set DIGI_BROWSER to use another one): paste the session.")
+    return exe
+
+
+def _consent(exe: Path, timeout: int) -> bool:
+    text = CONSENT.format(browser=browser.browser_name(exe), minutes=max(1, round(timeout / 60)))
+    output.err_console().print(card(Text.from_markup(text), "Sign in with a browser window"))
+    return typer.confirm("Open the sign-in window?", default=False, err=True)
+
+
+def _browser_flow(exe: Path, timeout: int) -> None:
+    cancel = threading.Event()
+    live = None if output.STATE.json or output.STATE.plain else output.err_console()
+    status = live.status("[digi.accent]Starting…[/]", spinner="dots12", spinner_style="digi.cyan") if live else None
+
+    def on_status(message: str) -> None:
+        if message.startswith("warning:"):
+            output.note(message, "warn")
+        elif status is not None:
+            status.update(Text(message, style="digi.accent"))
+        else:
+            output.note(message)
+
+    try:
+        if status is not None:
+            status.start()
+        result = login.browser_login(_verify, cancel=cancel, timeout=timeout, on_status=on_status, executable=exe)
+    except KeyboardInterrupt:
+        cancel.set()
+        raise login.LoginCancelled() from None
+    finally:
+        if status is not None:
+            status.stop()
+    _save_and_report(result.session, result.name, verified=True, method=result.method)
+
+
 @app.command("login")
 @guard
-def login(
-    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the browser."),
+def login_(
+    paste: bool = typer.Option(False, "--paste", help="Paste the Cookie header from DevTools instead."),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Paste the session without opening any browser."),
     uuid: str = typer.Option(None, "--uuid", help="uuid, if you are going to paste a bare token."),
     verify: bool = typer.Option(True, "--verify/--no-verify", help="Check the session against DIGI."),
+    timeout: int = typer.Option(
+        int(login.DEFAULT_TIMEOUT), "--timeout", min=30, max=1800, help="Seconds to wait in the browser window."
+    ),
 ) -> None:
-    """Guided login: opens Mi DIGI in the browser and asks you to paste the session."""
+    """Sign in on Mi DIGI in a separate browser window and save the verified session.
+
+    Asks for your consent first. With --paste, --no-browser, --uuid, --no-verify or when standard input is not a
+    terminal, it asks you to paste the session instead (as `digi auth import`).
+    """
+    if _interactive() and not (paste or no_browser or uuid or not verify):
+        exe = _pick_browser()
+        if exe is not None:
+            if _consent(exe, timeout):
+                _browser_flow(exe, timeout)
+                return
+            output.note("No window opened. Paste the session instead (Ctrl+C to quit).")
     if not output.STATE.json:
         output.err_console().print(card(Text.from_markup(GUIDE), "Sign in to Mi DIGI"))
     if not no_browser:
