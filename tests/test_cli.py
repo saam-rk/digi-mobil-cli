@@ -58,6 +58,21 @@ def test_auth_import_status_logout(fake) -> None:
     assert run("--json", "auth", "status").exit_code == 3
 
 
+def test_auth_import_401_with_only_midigi_cookie_suggests_full_header(fake) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(401, json={"_error": {"message": 401}})
+    r = run("--json", "auth", "import", "--stdin", input=midigi_cookie("0db9" + "a" * 36))
+    assert r.exit_code == 3
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "auth_expired" and "full Cookie header" in err["hint"]
+    assert not config.session_path().exists()
+
+    # With the full Cookie header the normal message is kept.
+    header = f"cookie: _ga=GA1.2.3; midigi={midigi_cookie('0db9' + 'a' * 36)}"
+    r = run("--json", "auth", "import", "--stdin", input=header)
+    assert r.exit_code == 3
+    assert "full Cookie header" not in json.loads(r.stderr)["error"]["hint"]
+
+
 def test_lines(fake, logged_in) -> None:
     r = run("--json", "lines")
     assert r.exit_code == 0, r.stderr

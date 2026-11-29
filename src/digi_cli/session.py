@@ -124,7 +124,7 @@ def _parse_midigi_value(value: str) -> dict[str, Any] | None:
 
 
 def parse_import(text: str, uuid: str | None = None) -> Session:
-    """Accept the value of the ``midigi`` cookie, the full ``Cookie`` header or a bare JWT."""
+    """Accept the value of the ``midigi`` cookie, the full ``Cookie`` header or a bare token."""
     text = (text or "").strip()
     if not text:
         raise UsageError("Nothing was pasted.", hint="Copy the `midigi` cookie from DevTools.")
@@ -154,7 +154,10 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
         if payload is None:
             raise UsageError(
                 "Unrecognized pasted format.",
-                hint="Paste the value of the `midigi` cookie, the full Cookie header or a JWT with --uuid.",
+                hint=(
+                    "Paste the full Cookie header (recommended), the value of the `midigi` cookie "
+                    "or a token with --uuid."
+                ),
             )
         cookies[SESSION_COOKIE] = text if text.startswith("%") else _encode_cookie(payload)
 
