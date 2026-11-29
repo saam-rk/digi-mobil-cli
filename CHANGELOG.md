@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (experiment)
+
+- Interactive app built with Textual: `digi` (in an interactive terminal) or `digi tui`. Sidebar with Home,
+  Usage, Invoices (PDF download that never overwrites), Top-ups, Lines, Services & PUK (PUK requested and shown
+  only on demand), Fiber, Notifications and Account; sign-in screen with hidden paste and verification.
+- One client and one lock for the whole app: requests keep the CLI pacing, never run in parallel and are only
+  made when a section is opened or refreshed.
+
 ## 0.1.0 · 2026-11-28
 
 First release, read-only.

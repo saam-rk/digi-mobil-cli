@@ -1,0 +1,453 @@
+"""Interactive app (Textual) driven headless against the simulated API. Never touches the network."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import threading
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from rich.console import Console
+from textual.pilot import Pilot
+from textual.widgets import Button, DataTable, Input, Static
+from typer.testing import CliRunner
+
+from conftest import load, make_jwt, midigi_cookie
+from digi_cli import config, session
+from digi_cli.cli import app as cli_app
+from digi_cli.theme import THEME
+from digi_cli.tui import sections
+from digi_cli.tui.app import DigiApp
+from digi_cli.tui.screens import ConfirmScreen, LoginScreen
+from digi_cli.tui.service import DigiService
+
+Scenario = Callable[[DigiApp, Pilot[None]], Awaitable[None]]
+
+
+def plain(renderable: Any) -> str:
+    """Rich renderable → plain text, to assert on what the user sees."""
+    con = Console(width=140, theme=THEME, file=io.StringIO(), color_system=None, record=True)
+    con.print(renderable)
+    return con.export_text()
+
+
+def body(app: DigiApp, key: str) -> str:
+    return plain(app.sections[key].body.content)
+
+
+def title(app: DigiApp, key: str) -> str:
+    return plain(app.sections[key].query_one(".section-title", Static).content)
+
+
+async def settle(app: DigiApp, pilot: Pilot[None]) -> None:
+    for _ in range(3):
+        await pilot.pause()
+        await app.workers.wait_for_complete()
+    await pilot.pause()
+
+
+async def press(app: DigiApp, pilot: Pilot[None], *keys: str) -> None:
+    for k in keys:
+        await pilot.press(k)
+        await settle(app, pilot)
+
+
+def run_app(scenario: Scenario, size: tuple[int, int] = (120, 36), settle_first: bool = True) -> DigiApp:
+    app = DigiApp()
+
+    async def main() -> None:
+        async with app.run_test(size=size) as pilot:
+            if settle_first:
+                await settle(app, pilot)
+            await scenario(app, pilot)
+            await settle(app, pilot)
+
+    asyncio.run(main())
+    return app
+
+
+def test_without_session_the_login_screen_opens_and_nothing_is_requested(fake) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(app.screen, LoginScreen)
+        # The section keys do nothing under the login screen.
+        await press(app, pilot, "escape", "3")
+        assert isinstance(app.screen, LoginScreen)
+
+    run_app(scenario)
+    assert fake.calls == []
+
+
+def test_home_shows_usage_other_products_and_billing(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "Hello, Ana" in title(app, "home")
+        text = body(app, "home")
+        assert "94.4 GB" in text and "Unlimited data" in text and "Tarjeta viajes" in text
+        assert "Fibra 1 Gb" in text and "Billing" in text and "€38.50" in text
+
+    run_app(scenario)
+
+
+def test_sections_load_lazily_and_are_cached_until_refresh(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert not any("/invoices" in p for p in fake.paths())
+        await press(app, pilot, "3")
+        assert fake.paths().count("/v2/contract/500001/invoices") == 1
+        assert app.sections["invoices"].query_one(DataTable).row_count == 6
+        assert "Next invoice" in body(app, "invoices") and "€36.75" in body(app, "invoices")
+
+        # Coming back does not ask DIGI again…
+        await press(app, pilot, "1", "3")
+        assert fake.paths().count("/v2/contract/500001/invoices") == 1
+        assert fake.paths().count("/v2/getUserContracts") == 1
+        # …until the user refreshes.
+        await press(app, pilot, "r")
+        assert fake.paths().count("/v2/contract/500001/invoices") == 2
+
+    run_app(scenario)
+
+
+def test_every_section_renders(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        expected = {
+            "2": ("usage", "62.5 GB"),
+            "4": ("topups", "€35.00"),
+            "6": ("line", "Voicemail"),
+            "7": ("fiber", "ZTE F6640"),
+            "8": ("notifications", "Tu factura de noviembre"),
+            "9": ("account", "Ana García López"),
+        }
+        for key, (section, needle) in expected.items():
+            await press(app, pilot, key)
+            assert app.current == section
+            assert needle in body(app, section), section
+        await press(app, pilot, "5")
+        assert app.sections["lines"].query_one(DataTable).row_count == 5
+
+    run_app(scenario)
+
+
+def test_command_palette_can_navigate_to_a_section(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+p")
+        await pilot.pause()
+        app.screen.query_one(Input).value = "Go to Notifications"
+        await settle(app, pilot)
+        await pilot.press("down", "enter")
+        await settle(app, pilot)
+        assert app.current == "notifications"
+
+    run_app(scenario)
+
+
+def test_small_terminal_renders_without_errors(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "2")
+        assert "31.4 GB" in body(app, "usage")
+        await press(app, pilot, "3")
+        assert "€38.50" in body(app, "invoices")
+
+    run_app(scenario, size=(80, 24))
+
+
+def test_topups_start_on_the_prepaid_line(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "4")
+        assert "600 000 003" in title(app, "topups")
+
+    run_app(scenario)
+    req = next(r for r in fake.calls if r.url.path == "/v2/getTopupHistory")
+    assert req.url.params["phoneNumber"] == "600000003"
+
+
+def test_prepaid_only_account_never_asks_for_invoices(fake, logged_in) -> None:
+    contracts = load("contracts.json")
+    contracts["data"]["getUserContracts"] = [c for c in contracts["data"]["getUserContracts"] if c["id"] == "500002"]
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=contracts)
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "3")
+        assert "Prepaid contracts have no invoices" in body(app, "invoices")
+
+    run_app(scenario)
+    assert not any("invoice" in p.lower() for p in fake.paths())
+
+
+def test_puk_is_masked_and_only_requested_on_demand(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "6")
+        assert "12345678" not in body(app, "line")
+        assert "/v2/getPukNumberByMsisdn" not in fake.paths()
+        await press(app, pilot, "p")
+        assert "12345678" in body(app, "line")
+        await press(app, pilot, "p")
+        assert "12345678" not in body(app, "line")
+        # Leaving the section hides it again.
+        await press(app, pilot, "p", "1", "6")
+        assert "12345678" not in body(app, "line")
+
+    run_app(scenario)
+    assert fake.paths().count("/v2/getPukNumberByMsisdn") == 1
+
+
+def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in) -> None:
+    gate = threading.Event()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        gate.wait(5)  # DIGI "answers" only once every key below has been pressed
+        return httpx.Response(200, json=load("user_info.json"))
+
+    fake.overrides["/v2/getUserInfo"] = slow
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.pause()
+        assert app.sections["home"].loading
+        for _ in range(6):
+            await pilot.press("r")  # these land while Home is still loading
+        assert app.sections["home"].loading
+        gate.set()
+        await settle(app, pilot)
+        assert "Hello, Ana" in title(app, "home")
+
+    run_app(scenario, settle_first=False)
+    assert fake.paths().count("/v2/getUserInfo") == 1
+
+
+def test_refresh_and_sign_out_never_wait_for_a_request_in_flight() -> None:
+    service = DigiService()
+    holding, release = threading.Event(), threading.Event()
+
+    def worker() -> None:  # stands in for a thread worker in the middle of a slow request
+        with service._requests:
+            holding.set()
+            release.wait(5)
+
+    busy = threading.Thread(target=worker)
+    busy.start()
+    assert holding.wait(5)
+    done = threading.Event()
+
+    def ui() -> None:
+        service.clear_cache()
+        service.reset()
+        done.set()
+
+    threading.Thread(target=ui).start()
+    try:
+        assert done.wait(1), "the UI thread waited for the request lock"
+    finally:
+        release.set()
+        busy.join()
+
+
+def test_expired_session_on_the_server_sends_you_to_login(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(401, json={"_error": {"message": 401}})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(app.screen, LoginScreen)
+
+    run_app(scenario)
+
+
+def test_blocked_by_digi_shows_the_error_and_does_not_retry(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(400, json={"_error": {"message": 9000}})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert not isinstance(app.screen, LoginScreen)
+        assert "captcha" in body(app, "home")
+        # Changing section does not keep knocking on DIGI's door…
+        before = len(fake.calls)
+        await press(app, pilot, "2", "3", "5")
+        assert len(fake.calls) == before
+        assert "captcha" in body(app, "lines")
+        # …only an explicit refresh does.
+        await press(app, pilot, "r")
+        assert len(fake.calls) > before
+
+    run_app(scenario)
+    assert fake.paths().count("/v2/getUserContracts") == 2
+
+
+def test_block_stops_requests_from_already_queued_sections(fake, logged_in) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def blocked(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        release.wait(5)
+        return httpx.Response(429)
+
+    fake.overrides["/v2/getUserInfo"] = blocked
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert await asyncio.to_thread(entered.wait, 5)
+        app.show_section("notifications")
+        await pilot.pause()
+        release.set()
+        await settle(app, pilot)
+        assert fake.paths() == ["/v2/getUserInfo"]
+        await press(app, pilot, "r")
+        assert fake.paths()[-1] == "/v2/user-notifications"
+
+    run_app(scenario, settle_first=False)
+
+
+def test_default_line_must_match_section_kind(fake, logged_in) -> None:
+    config.save_settings({"default_line": "9001"})
+    service = DigiService()
+    fiber = service.default_line(("fiber",))
+    assert fiber and fiber.id == "9003"
+    config.save_settings({"default_line": "9003"})
+    mobile = service.default_line()
+    assert mobile and mobile.kind == "mobile"
+
+
+def test_leaving_while_puk_is_loading_does_not_reveal_it(fake, logged_in) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def delayed(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        release.wait(5)
+        return httpx.Response(200, json=load("puk.json"))
+
+    fake.overrides["/v2/getPukNumberByMsisdn"] = delayed
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "6")
+        await pilot.press("p")
+        assert await asyncio.to_thread(entered.wait, 5)
+        app.show_section("home")
+        release.set()
+        await press(app, pilot, "6")
+        assert "12345678" not in body(app, "line")
+
+    run_app(scenario)
+
+
+def test_cancelled_import_does_not_replace_session(fake, monkeypatch) -> None:
+    old = session.parse_import(midigi_cookie(make_jwt(sub="old")))
+    session.save(old)
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+    def delayed(self, sess):
+        entered.set()
+        release.wait(5)
+        return "New"
+
+    original = LoginScreen._import
+
+    def tracked(self, text):
+        try:
+            original(self, text)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(DigiService, "verify", delayed)
+    monkeypatch.setattr(LoginScreen, "_import", tracked)
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        app.action_login()
+        await pilot.pause()
+        app.screen.query_one(Input).value = midigi_cookie(make_jwt(sub="new"))
+        await pilot.press("enter")
+        assert await asyncio.to_thread(entered.wait, 5)
+        await pilot.press("escape")
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 5)
+        assert not isinstance(app.screen, LoginScreen)
+        saved = session.load(required=True)
+        assert saved and saved.token == old.token
+
+    run_app(scenario)
+
+
+def test_login_imports_verifies_and_saves_the_session(fake) -> None:
+    token = make_jwt()
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(app.screen, LoginScreen)
+        app.screen.query_one("#cookie-input", Input).value = f"cookie: _ga=1; midigi={midigi_cookie(token)}"
+        await press(app, pilot, "enter")
+        assert not isinstance(app.screen, LoginScreen)
+        assert "Hello, Ana" in title(app, "home")
+
+    run_app(scenario)
+    assert config.session_path().exists()
+    assert json.loads(config.session_path().read_text(encoding="utf-8"))["token"] == token
+
+
+def test_login_rejects_garbage_without_saving(fake) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        app.screen.query_one("#cookie-input", Input).value = "hello there"
+        await press(app, pilot, "enter")
+        assert isinstance(app.screen, LoginScreen)
+        assert "Unrecognized pasted format" in plain(app.screen.query_one("#login-status", Static).content)
+
+    run_app(scenario)
+    assert not config.session_path().exists()
+    assert fake.calls == []
+
+
+def test_sign_out_asks_and_deletes_the_local_session(fake) -> None:
+    session.save(session.parse_import(midigi_cookie(make_jwt())))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "3", "6", "p", "9")
+        assert "12345678" not in body(app, "line")
+        app.sections["account"].query_one("#logout", Button).press()
+        await settle(app, pilot)
+        assert isinstance(app.screen, ConfirmScreen)
+        app.screen.query_one("#yes", Button).press()
+        await settle(app, pilot)
+        assert isinstance(app.screen, LoginScreen)
+        assert "Ana" not in title(app, "home")
+        assert not body(app, "account").strip()
+        assert app.sections["invoices"].query_one(DataTable).row_count == 0
+
+    run_app(scenario)
+    assert not config.session_path().exists()
+
+
+def test_invoice_pdf_download_never_overwrites(fake, logged_in, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(sections, "downloads_dir", lambda: tmp_path / "downloads")
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "3", "d")
+        files = list((tmp_path / "downloads").glob("*.pdf"))
+        assert len(files) == 1 and files[0].read_bytes().startswith(b"%PDF")
+        files[0].write_bytes(b"%PDF mine")
+        await press(app, pilot, "d")
+        assert files[0].read_bytes() == b"%PDF mine"
+
+    run_app(scenario)
+
+
+def test_invoice_saved_during_download_is_not_overwritten(fake, logged_in, tmp_path: Path) -> None:
+    service = DigiService()
+    invoice = service.invoices(service.postpaid_contracts()[0])[0]
+    path, _ = service.download_invoice(invoice, tmp_path)
+    path.unlink()
+
+    def interrupted(request: httpx.Request) -> httpx.Response:
+        path.write_bytes(b"existing file")
+        return httpx.Response(200, content=b"%PDF new")
+
+    fake.overrides[fake.paths()[-1]] = interrupted
+    assert service.download_invoice(invoice, tmp_path) == (path, True)
+    assert path.read_bytes() == b"existing file"
+
+
+@pytest.mark.parametrize("args", [[], ["--json"]])
+def test_bare_digi_without_a_terminal_keeps_the_scriptable_output(args: list[str]) -> None:
+    r = CliRunner().invoke(cli_app, args)
+    assert r.exit_code == 0
+    assert json.loads(r.stdout)["name"] == "digimobil-cli"
+
+
+def test_digi_tui_without_a_terminal_is_a_usage_error() -> None:
+    r = CliRunner().invoke(cli_app, ["--json", "tui"])
+    assert r.exit_code == 2
+    assert json.loads(r.stderr)["error"]["code"] == "usage"

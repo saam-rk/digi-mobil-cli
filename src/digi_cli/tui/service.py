@@ -1,0 +1,316 @@
+"""Data access for the TUI: one DIGI client for the whole app, serialized and cached.
+
+The CLI promises human pacing and no parallel requests. Textual runs fetches in thread workers, so every
+call goes through a single lock and a single ``DigiClient`` (its pacing is per instance). Nothing is fetched
+on a timer: data is loaded when a section is opened and refreshed only when the user asks.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, TypeVar
+
+from textual.worker import NoActiveWorker, get_current_worker
+
+from digi_cli import session
+from digi_cli.api.client import DigiClient
+from digi_cli.commands import common
+from digi_cli.errors import Blocked, DigiError, NotFound, UsageError
+from digi_cli.models import (
+    Account,
+    Contract,
+    EstimatedInvoice,
+    Fiber,
+    Invoice,
+    Line,
+    Notification,
+    Recharge,
+    Service,
+    Usage,
+    parse_account,
+    parse_estimated,
+    parse_fiber,
+    parse_invoice,
+    parse_invoices,
+    parse_notifications,
+    parse_recharges,
+    parse_services,
+    parse_usage,
+)
+
+T = TypeVar("T")
+
+HOME_MAX_LINES = 4
+
+
+def is_fatal(exc: DigiError) -> bool:
+    """Errors that must stop the whole screen: no/expired session (3) or DIGI blocking us (8)."""
+    return exc.exit_code in (3, 8)
+
+
+class Cancelled(Exception):
+    """The worker that asked for this was cancelled while it waited for its turn: skip the request."""
+
+
+def _raise_if_cancelled() -> None:
+    try:
+        worker = get_current_worker()
+    except NoActiveWorker:
+        return
+    if worker.is_cancelled:
+        raise Cancelled()
+
+
+class DigiService:
+    """Two locks with different jobs:
+
+    - ``_requests`` is held by worker threads for the whole conversation with DIGI (one at a time).
+    - ``_state`` guards the cache and the client reference for a moment only, so the UI thread can refresh,
+      sign in or sign out without ever waiting for a request in flight.
+    """
+
+    def __init__(self) -> None:
+        self._requests = threading.RLock()
+        self._state = threading.Lock()
+        self._client: DigiClient | None = None
+        self._blocked: Blocked | None = None
+        self._cache: dict[str, Any] = {}
+        self._generation = 0  # bumped on every clear: answers to older requests are not cached
+
+    # -- lifecycle ---------------------------------------------------------------
+    def _get_client(self) -> DigiClient:
+        """Call with ``_requests`` held."""
+        with self._state:
+            _raise_if_cancelled()
+            if self._client is None:
+                sess = session.load(required=True)
+                assert sess is not None
+                # Read the hooks at call time so the tests' monkeypatches apply.
+                transport = common.TRANSPORT_FACTORY()
+                self._client = DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL)
+            return self._client
+
+    @property
+    def blocked(self) -> Blocked | None:
+        with self._state:
+            return self._blocked
+
+    @contextmanager
+    def _request(self) -> Iterator[None]:
+        with self._requests:
+            _raise_if_cancelled()
+            with self._state:
+                if self._blocked is not None:
+                    raise self._blocked
+            try:
+                yield
+            except Blocked as exc:
+                with self._state:
+                    # reset() can detach the client during I/O; the next client cannot
+                    # be created until this worker releases _requests.
+                    if self._client is not None:
+                        self._blocked = exc
+                raise
+
+    def clear_cache(self) -> None:
+        """Forget every answer. Never blocks: safe on the UI thread."""
+        with self._state:
+            self._cache.clear()
+            self._generation += 1
+            self._blocked = None
+
+    def reset(self) -> None:
+        """Forget the client and every answer (login, logout, expired session). Never blocks."""
+        with self._state:
+            self._cache.clear()
+            self._generation += 1
+            self._blocked = None
+            old, self._client = self._client, None
+        if old is not None:
+            # Close it once whatever request is using it has finished, off the UI thread.
+            threading.Thread(target=self._close_when_idle, args=(old,), daemon=True).start()
+
+    def _close_when_idle(self, client: DigiClient) -> None:
+        with self._requests:
+            client.close()
+
+    def verify(self, sess: session.Session) -> str | None:
+        """Check a freshly imported session against DIGI. Returns the account holder's name."""
+        transport = common.TRANSPORT_FACTORY()
+        with self._requests, DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL) as c:
+            _raise_if_cancelled()
+            info = c.user_info()
+        return info.get("name") if isinstance(info, dict) else None
+
+    def _cached(self, key: str, fetch: Callable[[DigiClient], T]) -> T:
+        with self._state:
+            if key in self._cache:
+                return self._cache[key]
+        with self._request():
+            with self._state:  # another worker may have fetched it while this one waited
+                if key in self._cache:
+                    return self._cache[key]
+                generation = self._generation
+            value = fetch(self._get_client())
+            with self._state:
+                if generation == self._generation:
+                    self._cache[key] = value
+        return value
+
+    # -- account and products ------------------------------------------------------
+    def account(self) -> Account:
+        return self._cached("account", lambda c: parse_account(c.user_info()))
+
+    def contracts(self) -> list[Contract]:
+        return self._cached("contracts", common.fetch_contracts)
+
+    def lines(self) -> list[Line]:
+        return common.all_lines(self.contracts())
+
+    def mobile_lines(self) -> list[Line]:
+        return [ln for ln in self.lines() if ln.kind == "mobile"]
+
+    def default_line(self, kinds: tuple[str, ...] = ("mobile",)) -> Line | None:
+        lines = self.lines()
+        try:
+            line = common.select_line(lines, None, kinds)
+            if line.kind in kinds:
+                return line
+        except (NotFound, UsageError):
+            pass
+        return next((ln for ln in lines if ln.kind in kinds), None)
+
+    # -- usage ----------------------------------------------------------------------
+    def usage(self, line: Line) -> Usage:
+        return self._cached(f"usage:{line.id}", lambda c: parse_usage(c.mobile_details(line.id, line.is_prepaid), line))
+
+    def home(self) -> dict[str, Any]:
+        """Same content as ``digi home``: soft-fails per item, except for session/blocking errors."""
+        warnings: list[str] = []
+        account: Account | None = None
+        try:
+            account = self.account()
+        except DigiError as exc:
+            if is_fatal(exc):
+                raise
+            warnings.append(f"Account: {exc.message}")
+        contracts = self.contracts()
+        lines = common.all_lines(contracts)
+        usages: list[Usage] = []
+        for ln in [x for x in lines if x.kind == "mobile"][:HOME_MAX_LINES]:
+            try:
+                usages.append(self.usage(ln))
+            except DigiError as exc:
+                if is_fatal(exc):
+                    raise
+                warnings.append(f"Usage of {ln.msisdn or ln.id}: {exc.message}")
+        bills: list[tuple[Contract, Invoice]] = []
+        for ct in [x for x in contracts if not x.is_prepaid]:
+            try:
+                inv = self.last_invoice(ct)
+            except DigiError as exc:
+                if is_fatal(exc):
+                    raise
+                continue
+            if inv is not None:
+                bills.append((ct, inv))
+        return {
+            "account": account,
+            "contracts": contracts,
+            "lines": lines,
+            "usages": usages,
+            "invoices": bills,
+            "warnings": warnings,
+        }
+
+    # -- invoices -------------------------------------------------------------------
+    def postpaid_contracts(self) -> list[Contract]:
+        return [c for c in self.contracts() if not c.is_prepaid]
+
+    def invoices(self, contract: Contract) -> list[Invoice]:
+        return self._cached(f"invoices:{contract.id}", lambda c: parse_invoices(c.invoices(contract.id)))
+
+    def last_invoice(self, contract: Contract) -> Invoice | None:
+        def fetch(c: DigiClient) -> Invoice | None:
+            raw = c.last_invoice(contract.id)
+            return parse_invoice(raw) if isinstance(raw, dict) and raw else None
+
+        return self._cached(f"last_invoice:{contract.id}", fetch)
+
+    def estimated(self, contract: Contract) -> EstimatedInvoice:
+        return self._cached(f"estimated:{contract.id}", lambda c: parse_estimated(c.estimated_invoice(contract.id)))
+
+    def download_invoice(self, invoice: Invoice, folder: Path) -> tuple[Path, bool]:
+        """Save the PDF in ``folder``. Never overwrites: returns ``(path, already_existed)``."""
+        if not invoice.url:
+            raise UsageError("DIGI offers no PDF for that invoice.")
+        from digi_cli.commands.invoices import _safe
+
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"digi_invoice_{_safe(invoice.date or '')}_{_safe(invoice.id or '')}.pdf"
+        with self._request():
+            if target.is_file():
+                return target, True
+            content = self._get_client().download(invoice.url)
+            try:
+                with target.open("xb") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                if not target.is_file():
+                    raise
+                return target, True
+        return target, False
+
+    # -- top-ups --------------------------------------------------------------------
+    def recharges(self, line: Line, days: int) -> list[Recharge]:
+        def fetch(c: DigiClient) -> list[Recharge]:
+            end = date.today()
+            start = end - timedelta(days=days)
+            return parse_recharges(c.topup_history(line.msisdn or "", start.isoformat(), end.isoformat()))
+
+        return self._cached(f"recharges:{line.id}:{days}", fetch)
+
+    # -- line: services and PUK ------------------------------------------------------
+    def services(self, line: Line) -> list[Service]:
+        def fetch(c: DigiClient) -> list[Service]:
+            if not line.msisdn:
+                raise NotFound("That line has no associated number.")
+            sources: list[tuple[str, Any]] = [("services", c.services_status(line.msisdn))]
+            for key, fn in (("commercialcallsblock", c.commercial_calls_block), ("callsto118", c.calls_118)):
+                try:
+                    sources.append((key, fn(line.msisdn)))
+                except DigiError as exc:
+                    if is_fatal(exc):
+                        raise
+            return parse_services(*sources)
+
+        return self._cached(f"services:{line.id}", fetch)
+
+    def puk(self, line: Line) -> str:
+        """The full PUK. Not cached: it is only requested when the user asks to see it."""
+        with self._request():
+            raw = self._get_client().puk(line.msisdn or "")
+        value = raw.get("puk") if isinstance(raw, dict) else raw
+        value = str(value or "")
+        if not value:
+            raise NotFound("DIGI returned no PUK for this line.")
+        return value
+
+    # -- fiber and notifications ------------------------------------------------------
+    def fiber(self, line: Line) -> Fiber:
+        def fetch(c: DigiClient) -> Fiber:
+            details = c.fiber(line.id)
+            try:
+                router = c.fiber_router(line.id)
+            except NotFound:
+                router = None
+            return parse_fiber(details, router, line)
+
+        return self._cached(f"fiber:{line.id}", fetch)
+
+    def notifications(self, limit: int = 30) -> list[Notification]:
+        return self._cached("notifications", lambda c: parse_notifications(c.notifications(limit=limit)))

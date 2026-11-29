@@ -53,6 +53,7 @@ except Exception:  # pragma: no cover
 
 HELP = (
     "[bold]digi[/] · your [bold #369BFF]Mi DIGI[/] in the terminal: usage, invoices, lines and top-ups.\n\n"
+    "Run [bold]digi[/] alone for the interactive app. Every section is also one of the commands below.\n"
     "Pretty output in the terminal and [bold]JSON[/] when you redirect it or use --json.\n"
     "[dim]Unofficial client, not affiliated with DIGI Spain Telecom. For your own account only.[/]"
 )
@@ -66,10 +67,30 @@ app = typer.Typer(
     context_settings={"help_option_names": ["-h", "--help"]},
 )
 
+P_APP = "Interactive app"
 P_ACCOUNT = "Account and lines"
 P_USE = "Usage and invoices"
 P_LINE = "Line"
 P_TOOLS = "Tools"
+
+
+def _is_interactive() -> bool:
+    try:
+        return sys.stdin.isatty() and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
+def tui() -> None:
+    """Interactive app: usage, invoices, lines and more, with the keyboard or the mouse."""
+    from digi_cli.errors import UsageError
+
+    if not _is_interactive():
+        output.fail(UsageError("The interactive app needs a terminal.", hint="For scripts use the commands: digi -h"))
+        raise typer.Exit(UsageError.exit_code)
+    from digi_cli import tui as _tui
+
+    _tui.run()
 
 
 def _version_cb(value: bool) -> None:
@@ -90,6 +111,12 @@ def root(
 ) -> None:
     output.configure(json_flag=json_, pretty=pretty, plain=plain, verbose=verbose, raw=raw_)
     if ctx.invoked_subcommand is None:
+        # A person at a terminal gets the interactive app; scripts, --json and --plain keep the old output.
+        if not output.STATE.json and not output.STATE.plain and _is_interactive():
+            from digi_cli import tui as _tui
+
+            _tui.run()
+            return
         from digi_cli.ui import render_banner
 
         if output.STATE.json:
@@ -97,10 +124,14 @@ def root(
             return
         render_banner(output.console())
         output.console().print(
-            "  [muted]Start:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
+            "  [muted]App:[/] [digi.accent]digi tui[/]"
+            "   [muted]Commands:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
             "   [muted]Help:[/] [digi.accent]digi -h[/]\n"
         )
 
+
+# Interactive app
+app.command("tui", rich_help_panel=P_APP)(tui)
 
 # Account and lines
 app.command("home", rich_help_panel=P_ACCOUNT)(home.home)

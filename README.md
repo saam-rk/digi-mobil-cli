@@ -20,7 +20,12 @@ with DIGI's colors for humans and JSON for scripts and agents.
 
 ## What it does
 
+Run `digi` on its own for the **interactive app**: a menu with every section, navigable with the keyboard
+(`1`…`9`, arrows, `enter`) or the mouse, and a sign-in screen if you have no session yet. Every section is
+also a command for scripts and agents:
+
 ```text
+digi / digi tui           interactive app (menu, sections, sign-in)
 digi home                 everything at a glance
 digi usage [LINE]         plan GB, rollover and extra, days left, out-of-plan spending
 digi invoices list        history with trend · last · next (estimated) · download (PDF)
