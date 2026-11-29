@@ -12,6 +12,7 @@ from digi_cli import __version__, config, output, session
 from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
+from digi_cli.redact import redact
 from digi_cli.ui import render_banner, render_config, render_doctor, render_theme
 
 config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
@@ -23,7 +24,7 @@ def raw(
     param: list[str] = typer.Option([], "--param", "-p", help="Query parameter key=value (repeatable)."),
     with_uuid: bool = typer.Option(False, "--uuid", help="Add the session uuid as a parameter."),
 ) -> None:
-    """Read-only GET to the API (for debugging). Blocks login, payments and GETs with side effects."""
+    """Read-only GET to the API (for debugging), with secrets redacted. Blocks login, payments and side effects."""
     if "://" in path or ".." in path:
         raise UsageError("Pass only the relative path, without a host or '..'.")
     if ep.is_blocked(path):
@@ -41,7 +42,7 @@ def raw(
         if with_uuid:
             params["uuid"] = c.uuid
         data = c.get(path, params)
-    output.print_json(data)
+    output.print_json(redact(data))
 
 
 @guard

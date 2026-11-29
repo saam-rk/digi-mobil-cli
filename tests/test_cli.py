@@ -236,6 +236,19 @@ def test_default_line_of_another_kind_falls_back_to_the_first_of_the_kind(fake, 
     assert js(r)["line"]["kind"] == "fiber"
 
 
+def test_raw_output_is_redacted(fake, logged_in) -> None:
+    from conftest import load
+
+    info = load("user_info.json")["data"]["getUserInfo"]
+    for args in (("--raw", "me"), ("--raw", "me", "--reveal"), ("raw", "getUserInfo")):
+        r = run("--json", *args)
+        assert r.exit_code == 0, r.stderr
+        raw = json.dumps(js(r)["raw"] if args[0] == "--raw" else js(r), ensure_ascii=False)
+        assert '"documentNumber"' in raw, "redaction must keep the shape of the response"
+        assert info["documentNumber"] not in raw and info["email"] not in raw
+    assert js(run("--json", "me", "--reveal"))["document"] == info["documentNumber"]
+
+
 def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:
     r = run("--pretty", "--plain", "lines", "--kind", "mobile")
     assert r.exit_code == 0, r.stderr
