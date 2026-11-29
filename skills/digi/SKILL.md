@@ -56,8 +56,8 @@ run `digi home` just to answer one thing.
 ## Choosing a line or contract
 
 - `LINE` accepts the phone number (`612345678`, `+34 612 345 678`), the line ID or the alias. Prefer the number
-  or the ID: they never match the wrong line. Avoid the `#` index from `digi lines`: it counts every product,
-  including fiber and TV.
+  or the ID: they never match the wrong line. The `#` from `digi lines` counts every product,
+  including fiber and TV; a selector that points to another kind of product fails with exit 2.
 - A selector that matches several lines fails with exit 2 and lists them in the message.
 - Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, the first postpaid
   contract is used. Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
@@ -71,7 +71,7 @@ session, and `digi doctor` exits 1 with its checks when one fails (look for `sta
 
 | Exit | Meaning | What to do |
 |-----:|---------|------------|
-| 2 | Wrong usage or ambiguous line | Fix the arguments, or ask which line |
+| 2 | Wrong usage, ambiguous line or wrong kind of line | Fix the arguments, or ask which line |
 | 3 | No session or session expired | Tell the user to run `digi auth login` **in their own terminal**. Do not run it yourself |
 | 4 | Line, contract or invoice not found | Run `digi lines -j` or `digi contracts -j` and pick a valid one |
 | 5 | DIGI returned an error | Say so; suggest trying later |
@@ -87,7 +87,8 @@ digimobil-cli folder; do not try to install it yourself.
 - **Never handle the session.** Do not run `digi auth login`, `digi auth import` or `digi auth logout`, and never
   ask the user to paste a cookie or token into the chat. Signing in is something the user does in a terminal.
 - Do not use `--reveal`, `--raw` or `digi raw` unless the user explicitly asks. `--reveal` shows the full DNI or
-  PUK; `--raw` and `digi raw` return DIGI's responses **unmasked** (DNI, email, phone numbers).
+  PUK. `--raw` and `digi raw` return DIGI's original responses for debugging: secrets are `«redacted»`, but
+  they are long and add nothing to a normal answer.
 - Show the PUK only if the user asks for it, and then with `digi puk LINE --reveal -j`.
 - `digi invoices download` writes PDFs to disk. Run it only when the user asks for the file, with an explicit
   folder: `digi invoices download -o DIR -j`. It never overwrites an existing file unless you pass `--overwrite`.

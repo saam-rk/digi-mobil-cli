@@ -7,12 +7,14 @@ Global options, valid in any position (`digi --json usage` or `digi usage --json
 | `--json`, `-j` | JSON output. It is the default when stdout is not a terminal (pipes, agents) |
 | `--pretty` | Force pretty output even when redirected |
 | `--plain` | No colors or box-drawing characters (also with `NO_COLOR=1`) |
-| `--raw` | Add DIGI's original response (`raw`) to the JSON |
+| `--raw` | Add DIGI's original response (`raw`) to the JSON, with secrets and personal data redacted |
 | `--verbose`, `-v` | Request log on stderr, with secrets redacted |
 | `--version`, `-V` | Version |
 
 `LINE` can be the number (`612345678`, `612 345 678`, `+34…`), the alias (`"My mobile"`), the package ID
-or the `#` shown by `digi lines`. If you omit it, `default_line` (`digi config`) or the first mobile line is used.
+or the `#` shown by `digi lines` (also with `--kind`, the `#` is the position in the full list). A selector that points
+to another kind of product (a fiber line for `digi usage`) fails with exit 2. If you omit it, `default_line`
+(`digi config`) is used when it is of the right kind, otherwise the first line of that kind.
 
 ---
 
@@ -72,7 +74,7 @@ account it exits with code 4 and points to `digi recharges`.
 | Command | What it does |
 |---------|--------------|
 | `digi doctor` | Diagnostics of environment, session, permissions and connection. Exits with 1 if something fails |
-| `digi raw PATH [-p k=v]… [--uuid]` | Read-only GET to `/v2/PATH` (always JSON). Blocks login, payments and GETs with side effects |
+| `digi raw PATH [-p k=v]… [--uuid]` | Read-only GET to `/v2/PATH` (always JSON, secrets redacted). Blocks login, payments and GETs with side effects |
 | `digi config show \| set KEY VALUE \| unset KEY` | `default_line`, `default_contract` |
 | `digi theme` | Palette and components |
 | `digi version` | Version and banner |

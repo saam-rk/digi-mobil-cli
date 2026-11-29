@@ -14,8 +14,9 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 - Dates are ISO strings: `YYYY-MM-DD` for days, `YYYY-MM-DDTHH:MM:SS+00:00` for timestamps (UTC).
 - Money is a number in euros (`*_eur`). Data is a number in GB (`*_gb`; MB and KB are converted).
 - Masked values (DNI/NIE, PUK, uuid, token) start with `•` characters and keep only the last digits.
-- `--raw` adds a `raw` field with DIGI's original response to every object. **`raw` is not masked**: it contains
-  the full DNI, email and phone numbers. Do not use it unless you need it.
+- `--raw` adds a `raw` field with DIGI's original response to every object. It keeps the shape of the response
+  but, like the `--verbose` log, replaces secrets and personal data (DNI, email, PUK, uuid, tokens) with
+  `«redacted»`. Phone numbers stay, as in the normal output.
 - The normalizers were built against synthetic responses and will be adjusted with real accounts (see
   `ROADMAP.md`, 0.2). Expect new fields; this file and its test change with them.
 
@@ -40,7 +41,7 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 | Exit | `code` | What to do |
 |-----:|--------|------------|
 | 1 | `error` | Unclassified. Report the message |
-| 2 | `usage` | Wrong arguments, or a line selector that matches several lines |
+| 2 | `usage` | Wrong arguments, a line selector that matches several lines, or a line of the wrong kind |
 | 3 | `auth_missing` / `auth_expired` | The person must run `digi auth login` in their own terminal |
 | 4 | `not_found` | No such line, contract or invoice (also: invoices of a prepaid contract) |
 | 5 | `upstream` | DIGI returned an error. Try later |
@@ -178,7 +179,8 @@ Everything at once. It makes several requests: for a single question prefer the 
 
 ### `digi contracts` → [Contract] · `digi lines [--kind K]` → [Line]
 
-`lines` is the flat list of every product, in the order used by the `#` selector.
+`lines` is the flat list of every product, in the order used by the `#` selector. A `#` (or any selector) that
+points to a product of another kind fails with exit 2: `digi usage 3` on a fiber line does not query it.
 
 ### `digi invoices list` → object
 
@@ -295,4 +297,4 @@ fails.
 | `digi version` | `{"name", "version", "official", "python"}` |
 | `digi` (no command) | `{"name", "version", "help"}` |
 | `digi theme` | The palette: `{"<color name>": "#rrggbb"}` |
-| `digi raw PATH` | DIGI's response as is, unnormalized and **unmasked** |
+| `digi raw PATH` | DIGI's response unnormalized, with secrets and personal data `«redacted»` |
