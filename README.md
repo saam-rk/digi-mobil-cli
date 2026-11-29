@@ -81,6 +81,28 @@ digi invoices list -j | jq '.invoices[] | select(.status=="unpaid")'
 | 7 | DIGI's API has changed |
 | 8 | Blocked, rate-limited or captcha: the CLI does not push further |
 
+Every field of the JSON output is described in [`docs/JSON.md`](docs/JSON.md).
+
+### Ask Claude Code
+
+[`skills/digi/SKILL.md`](skills/digi/SKILL.md) is a skill that teaches Claude Code (and other agents that read
+skills) when and how to use `digi`. Install it once and ask in plain words, from any folder:
+*"¿cuántos GB me quedan?"*, *"¿cuánto es mi última factura?"*.
+
+```bash
+# macOS / Linux
+mkdir -p ~/.claude/skills && cp -r skills/digi ~/.claude/skills/
+```
+
+```powershell
+# Windows (PowerShell)
+New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
+Copy-Item -Recurse -Force skills\digi "$HOME\.claude\skills\"
+```
+
+The skill tells the agent to use only read commands, to never handle your session (`digi auth login` is
+always yours to run) and to skip `--reveal` and `--raw` unless you ask.
+
 ## Security in one line
 
 Read-only · never stores your password · the token is saved with `0600` permissions and never printed ·
@@ -93,6 +115,7 @@ only talks to `*.digimobil.es` · `--verbose` redacts secrets · the DNI and PUK
 | [`docs/RISKS.md`](docs/RISKS.md) | Legal, security and technical risk analysis, with mitigations |
 | [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | How to import the session and where it is stored |
 | [`docs/COMMANDS.md`](docs/COMMANDS.md) | Full command reference |
+| [`docs/JSON.md`](docs/JSON.md) | JSON output of every command, field by field |
 | [`docs/API.md`](docs/API.md) | Map of Mi DIGI's internal API (reverse engineered) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, flow and output contract |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | DIGI palette, components and accessibility |

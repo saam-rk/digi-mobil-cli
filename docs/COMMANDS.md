@@ -102,3 +102,5 @@ digi config set default_line 612345678
 - Errors go as JSON to **stderr** with a stable `code` and an `exit_code` (see `ARCHITECTURE.md`).
 - There are no write commands: an agent cannot change anything in your account.
 - To avoid touching disk: `DIGI_TOKEN` and `DIGI_UUID`.
+- Every field of the output: [`JSON.md`](JSON.md).
+- Skill for Claude Code: [`skills/digi/SKILL.md`](../skills/digi/SKILL.md) (installation in the README).

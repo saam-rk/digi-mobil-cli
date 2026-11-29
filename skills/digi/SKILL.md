@@ -1,0 +1,94 @@
+---
+name: digi
+description: Answer questions about the user's own DIGI Mobil Spain account (Mi DIGI) with the read-only `digi` CLI. Use it for mobile data left, rollover GB, billing period, out-of-plan spending, invoices (latest, pending, next estimate, PDF), prepaid top-ups, lines and plans, fiber and router, line services and notifications. Triggers include "cuántos GB me quedan", "datos móviles", "gigas", "cuándo se renuevan los datos", "factura de DIGI", "cuánto voy a pagar", "facturas pendientes", "recargas", "mis líneas", "mi fibra", "how much data do I have left", "my DIGI bill".
+---
+
+# DIGI Mobil (`digi` CLI)
+
+`digi` reads the user's Mi DIGI customer area. It is unofficial and **read-only**: no command changes anything
+in the account. When it runs without a terminal (as it does here) every command prints JSON on stdout and errors
+as JSON on stderr, so `--json` is optional, but pass `-j` anyway so the output never depends on the environment.
+
+## Pick the narrowest command
+
+Every command makes real requests to DIGI. Run the one that answers the question, once. Do not poll and do not
+run `digi home` just to answer one thing.
+
+| Question | Command | Read |
+|----------|---------|------|
+| GB left, rollover, when data renews | `digi usage -j` | `unlimited`, `remaining_gb`, `buckets[]`, `billing_end`, `days_left` |
+| Same, for every mobile line | `digi usage --all -j` | array of the same objects |
+| Out-of-plan spending this month | `digi usage -j` | `extra_charges_eur` |
+| Latest invoice | `digi invoices last -j` | `invoice.amount_eur`, `invoice.date`, `invoice.status_label` |
+| Pending invoices | `digi invoices list --status unpaid -j` | `invoices[]` |
+| Invoice history or trend | `digi invoices list -n 12 -j` | `invoices[]`, newest first |
+| Next invoice (estimate) | `digi invoices next -j` | `estimate.amount_eur`, `estimate.issue_date` |
+| Prepaid top-ups | `digi recharges LINE -j` · `digi recharges --last -j` | `recharges[]` |
+| Lines and plans | `digi lines -j` | `[].msisdn`, `alias`, `product`, `kind` |
+| Contracts | `digi contracts -j` | `[].id`, `lines[]` |
+| Voicemail, roaming, call blocking… | `digi services LINE -j` | `services[].key`, `active` |
+| Fiber speed, router, Wi-Fi name | `digi fiber -j` | `speed`, `router_model`, `wifi_ssid` |
+| Notifications | `digi notifications -n 10 -j` | `[].title`, `date`, `read` |
+| Overview of everything | `digi home -j` | `usage[]`, `last_invoices[]`, `warnings[]` |
+| Is the session valid? (offline) | `digi auth status -j` | `logged_in`, `expires_in_days` |
+| Something is wrong | `digi doctor -j` | `[].status` = `fail` |
+
+## Reading the usage answer
+
+```json
+{"line": {"msisdn": "600000001", "alias": "Mi móvil", "product": "Combo 50 GB"},
+ "unlimited": false, "remaining_gb": 94.4, "total_gb": 121.0,
+ "buckets": [{"kind": "product", "remaining_gb": 31.4, "total_gb": 50.0},
+             {"kind": "accumulated", "remaining_gb": 62.5, "total_gb": 70.0},
+             {"kind": "extra", "remaining_gb": 0.5, "total_gb": 1.0}],
+ "billing_end": "2026-11-30", "days_left": 1, "extra_charges_eur": {"sms": 0.15}}
+```
+
+- **Check `unlimited` first.** Unlimited plans return `remaining_gb: 0` and `buckets: []`: that means no limit,
+  never "you have 0 GB left".
+- `remaining_gb` adds up every bucket. Say how it splits: `product` is the monthly plan, `accumulated` is
+  rollover from previous months, `extra` is bought bundles.
+- Data renews after `billing_end`; `days_left` is how many days remain.
+- Name the line you answered about (`alias` or `msisdn`). Without `LINE`, `digi usage` uses the configured
+  default line or the first mobile line. If the account has several mobile lines and the user did not say which,
+  run `digi usage --all -j` and answer for each one, or ask.
+
+## Choosing a line or contract
+
+- `LINE` accepts the phone number (`612345678`, `+34 612 345 678`), the line ID or the alias. Prefer the number
+  or the ID: they never match the wrong line. Avoid the `#` index from `digi lines`: it counts every product,
+  including fiber and TV.
+- A selector that matches several lines fails with exit 2 and lists them in the message.
+- Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, the first postpaid
+  contract is used. Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
+
+## Errors
+
+Failures print nothing on stdout, exit non-zero and put
+`{"error": {"code", "message", "exit_code", "hint"}}` on stderr. Relay `message` and `hint`.
+
+| Exit | Meaning | What to do |
+|-----:|---------|------------|
+| 2 | Wrong usage or ambiguous line | Fix the arguments, or ask which line |
+| 3 | No session or session expired | Tell the user to run `digi auth login` **in their own terminal**. Do not run it yourself |
+| 4 | Line, contract or invoice not found | Run `digi lines -j` or `digi contracts -j` and pick a valid one |
+| 5 | DIGI returned an error | Say so; suggest trying later |
+| 6 | Network | Say so; check the connection |
+| 7 | DIGI's API changed | Say so; suggest `digi doctor` and opening an issue without personal data |
+| 8 | Blocked, rate-limited or captcha | **Stop.** Do not retry or run other commands. Tell the user to wait or use the website |
+
+If `digi` is not found, the CLI is not installed. Tell the user to run `uv tool install .` from the
+digimobil-cli folder; do not try to install it yourself.
+
+## Privacy and safety
+
+- **Never handle the session.** Do not run `digi auth login`, `digi auth import` or `digi auth logout`, and never
+  ask the user to paste a cookie or token into the chat. Signing in is something the user does in a terminal.
+- Do not use `--reveal`, `--raw` or `digi raw` unless the user explicitly asks. `--reveal` shows the full DNI or
+  PUK; `--raw` and `digi raw` return DIGI's responses **unmasked** (DNI, email, phone numbers).
+- Show the PUK only if the user asks for it, and then with `digi puk LINE --reveal -j`.
+- `digi invoices download` writes PDFs to disk. Run it only when the user asks for the file, with an explicit
+  folder: `digi invoices download -o DIR -j`. It never overwrites an existing file unless you pass `--overwrite`.
+- The CLI cannot top up, pay, buy bundles or change plans or services. If the user asks for that, say it is not
+  possible with `digi` and point them to Mi DIGI.
+- The data comes from an undocumented API. If a value looks implausible, say so instead of presenting it as fact.
