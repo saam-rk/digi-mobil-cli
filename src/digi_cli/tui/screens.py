@@ -46,6 +46,7 @@ class LoginScreen(Screen[None]):
         super().__init__(id="login")
         self.message = message
         self.can_go_back = can_go_back
+        self.importing = False
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         # Without a valid session there is nothing to go back to.
@@ -113,10 +114,13 @@ class LoginScreen(Screen[None]):
         self._submit()
 
     def _submit(self) -> None:
+        if self.importing:  # a second Enter while DIGI is checking the first one
+            return
         text = self.query_one("#cookie-input", Input).value
         if not text.strip():
             self._status("Paste the Cookie header first.", "warn")
             return
+        self.importing = True
         self.query_one("#import", Button).disabled = True
         self._status("Checking the session with DIGI…", "digi.accent")
         self.run_worker(lambda: self._import(text), thread=True, exclusive=True, group="login", exit_on_error=False)
@@ -149,6 +153,7 @@ class LoginScreen(Screen[None]):
             self.app.call_from_thread(self._done, name)
 
     def _failed(self, exc: DigiError) -> None:
+        self.importing = False
         self.query_one("#import", Button).disabled = False
         msg = f"✗ {exc.message}"
         if exc.hint:

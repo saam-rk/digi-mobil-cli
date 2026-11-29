@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import threading
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ from digi_cli.theme import THEME
 from digi_cli.tui import sections
 from digi_cli.tui.app import DigiApp
 from digi_cli.tui.screens import ConfirmScreen, LoginScreen
+from digi_cli.tui.service import DigiService
 
 Scenario = Callable[[DigiApp, Pilot[None]], Awaitable[None]]
 
@@ -55,13 +58,15 @@ async def press(app: DigiApp, pilot: Pilot[None], *keys: str) -> None:
         await settle(app, pilot)
 
 
-def run_app(scenario: Scenario, size: tuple[int, int] = (120, 36)) -> DigiApp:
+def run_app(scenario: Scenario, size: tuple[int, int] = (120, 36), settle_first: bool = True) -> DigiApp:
     app = DigiApp()
 
     async def main() -> None:
         async with app.run_test(size=size) as pilot:
-            await settle(app, pilot)
+            if settle_first:
+                await settle(app, pilot)
             await scenario(app, pilot)
+            await settle(app, pilot)
 
     asyncio.run(main())
     return app
@@ -175,6 +180,52 @@ def test_puk_is_masked_and_only_requested_on_demand(fake, logged_in) -> None:
 
     run_app(scenario)
     assert fake.paths().count("/v2/getPukNumberByMsisdn") == 1
+
+
+def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in) -> None:
+    def slow(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.4)
+        return httpx.Response(200, json=load("user_info.json"))
+
+    fake.overrides["/v2/getUserInfo"] = slow
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.pause()
+        assert app.sections["home"].loading
+        for _ in range(6):
+            await pilot.press("r")  # no settling: these land while Home is still loading
+        await settle(app, pilot)
+        assert "Hello, Ana" in title(app, "home")
+
+    run_app(scenario, settle_first=False)
+    assert fake.paths().count("/v2/getUserInfo") == 1
+
+
+def test_refresh_and_sign_out_never_wait_for_a_request_in_flight() -> None:
+    service = DigiService()
+    holding, release = threading.Event(), threading.Event()
+
+    def worker() -> None:  # stands in for a thread worker in the middle of a slow request
+        with service._requests:
+            holding.set()
+            release.wait(5)
+
+    busy = threading.Thread(target=worker)
+    busy.start()
+    assert holding.wait(5)
+    done = threading.Event()
+
+    def ui() -> None:
+        service.clear_cache()
+        service.reset()
+        done.set()
+
+    threading.Thread(target=ui).start()
+    try:
+        assert done.wait(1), "the UI thread waited for the request lock"
+    finally:
+        release.set()
+        busy.join()
 
 
 def test_expired_session_on_the_server_sends_you_to_login(fake, logged_in) -> None:

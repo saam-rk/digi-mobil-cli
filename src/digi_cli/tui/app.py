@@ -190,11 +190,16 @@ class DigiApp(App[None]):
         self.query_one("#nav", OptionList).focus()
 
     def action_refresh(self) -> None:
+        current = self.sections[self.current]
+        if current.loading:
+            # Holding r must not queue a pile of requests against the account.
+            self.notify("Still loading…", timeout=1.5)
+            return
         self.blocked = None  # an explicit refresh is the user's decision to try again
         self.service.clear_cache()
         for section in self.sections.values():
             section.stale = True
-        self.sections[self.current].reload()
+        current.reload()
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())
@@ -245,8 +250,7 @@ class DigiApp(App[None]):
         self.blocked = None
         self.service.reset()
         for section in self.sections.values():
-            section.stale = True
-            section.data = None
+            section.forget()
 
     def require_login(self, exc: DigiError | None = None) -> None:
         """The session is missing or DIGI rejected it: ask for a new one."""

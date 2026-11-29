@@ -13,6 +13,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
+from textual.worker import NoActiveWorker, get_current_worker
+
 from digi_cli import session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
@@ -49,46 +51,88 @@ def is_fatal(exc: DigiError) -> bool:
     return exc.exit_code in (3, 8)
 
 
+class Cancelled(Exception):
+    """The worker that asked for this was cancelled while it waited for its turn: skip the request."""
+
+
+def _raise_if_cancelled() -> None:
+    try:
+        worker = get_current_worker()
+    except NoActiveWorker:
+        return
+    if worker.is_cancelled:
+        raise Cancelled()
+
+
 class DigiService:
+    """Two locks with different jobs:
+
+    - ``_requests`` is held by worker threads for the whole conversation with DIGI (one at a time).
+    - ``_state`` guards the cache and the client reference for a moment only, so the UI thread can refresh,
+      sign in or sign out without ever waiting for a request in flight.
+    """
+
     def __init__(self) -> None:
-        self._lock = threading.RLock()
+        self._requests = threading.RLock()
+        self._state = threading.Lock()
         self._client: DigiClient | None = None
         self._cache: dict[str, Any] = {}
+        self._generation = 0  # bumped on every clear: answers to older requests are not cached
 
     # -- lifecycle ---------------------------------------------------------------
     def _get_client(self) -> DigiClient:
-        if self._client is None:
-            sess = session.load(required=True)
-            assert sess is not None
-            # Read the hooks at call time so the tests' monkeypatches apply.
-            self._client = DigiClient(sess, transport=common.TRANSPORT_FACTORY(), min_interval=common.MIN_INTERVAL)
-        return self._client
-
-    def reset(self) -> None:
-        """Forget the client and every cached answer (after login, logout or an expired session)."""
-        with self._lock:
-            if self._client is not None:
-                self._client.close()
-            self._client = None
-            self._cache.clear()
+        """Call with ``_requests`` held."""
+        with self._state:
+            if self._client is None:
+                sess = session.load(required=True)
+                assert sess is not None
+                # Read the hooks at call time so the tests' monkeypatches apply.
+                transport = common.TRANSPORT_FACTORY()
+                self._client = DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL)
+            return self._client
 
     def clear_cache(self) -> None:
-        with self._lock:
+        """Forget every answer. Never blocks: safe on the UI thread."""
+        with self._state:
             self._cache.clear()
+            self._generation += 1
 
-    close = reset
+    def reset(self) -> None:
+        """Forget the client and every answer (login, logout, expired session). Never blocks."""
+        with self._state:
+            self._cache.clear()
+            self._generation += 1
+            old, self._client = self._client, None
+        if old is not None:
+            # Close it once whatever request is using it has finished, off the UI thread.
+            threading.Thread(target=self._close_when_idle, args=(old,), daemon=True).start()
+
+    def _close_when_idle(self, client: DigiClient) -> None:
+        with self._requests:
+            client.close()
 
     def verify(self, sess: session.Session) -> str | None:
         """Check a freshly imported session against DIGI. Returns the account holder's name."""
-        with self._lock, DigiClient(sess, transport=common.TRANSPORT_FACTORY(), min_interval=common.MIN_INTERVAL) as c:
+        transport = common.TRANSPORT_FACTORY()
+        with self._requests, DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL) as c:
             info = c.user_info()
         return info.get("name") if isinstance(info, dict) else None
 
     def _cached(self, key: str, fetch: Callable[[DigiClient], T]) -> T:
-        with self._lock:
-            if key not in self._cache:
-                self._cache[key] = fetch(self._get_client())
-            return self._cache[key]
+        with self._state:
+            if key in self._cache:
+                return self._cache[key]
+        with self._requests:
+            _raise_if_cancelled()
+            with self._state:  # another worker may have fetched it while this one waited
+                if key in self._cache:
+                    return self._cache[key]
+                generation = self._generation
+            value = fetch(self._get_client())
+        with self._state:
+            if generation == self._generation:
+                self._cache[key] = value
+        return value
 
     # -- account and products ------------------------------------------------------
     def account(self) -> Account:
@@ -180,7 +224,7 @@ class DigiService:
         target = folder / f"digi_invoice_{_safe(invoice.date or '')}_{_safe(invoice.id or '')}.pdf"
         if target.exists():
             return target, True
-        with self._lock:
+        with self._requests:
             content = self._get_client().download(invoice.url)
         target.write_bytes(content)
         return target, False
@@ -212,7 +256,7 @@ class DigiService:
 
     def puk(self, line: Line) -> str:
         """The full PUK. Not cached: it is only requested when the user asks to see it."""
-        with self._lock:
+        with self._requests:
             raw = self._get_client().puk(line.msisdn or "")
         value = raw.get("puk") if isinstance(raw, dict) else raw
         value = str(value or "")

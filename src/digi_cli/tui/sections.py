@@ -259,6 +259,11 @@ class Section(Vertical):
     def deactivate(self) -> None:
         """Called when the user leaves the section."""
 
+    def forget(self) -> None:
+        """Drop everything loaded (sign in, sign out, expired session)."""
+        self.data = None
+        self.stale = True
+
     def reload(self) -> None:
         self.stale = False
         self.loading = True
@@ -895,6 +900,11 @@ class LineSection(Section):
         if self.reveal and self.data:
             self.reveal = False
             self.show(self.data)
+
+    def forget(self) -> None:
+        super().forget()
+        self.puk.clear()
+        self.reveal = False
 
 
 # -- fiber -------------------------------------------------------------------------------------
