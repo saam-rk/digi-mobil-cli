@@ -45,7 +45,7 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 | 1 | `browser_unavailable` | `auth login` could not start or follow the sign-in window. Paste the session instead |
 | 2 | `usage` | Wrong arguments, a line selector that matches several lines, or a line of the wrong kind |
 | 3 | `auth_missing` / `auth_expired` | The person must run `digi auth login` in their own terminal |
-| 3 | `auth_timeout` | `auth login`: nobody finished signing in in the window in time. The saved session is unchanged |
+| 3 | `auth_timeout` | `auth login`: nobody finished signing in in the window in time. The saved session is unchanged. A `warning:` line on stderr before the JSON means the temporary profile could not be deleted |
 | 4 | `not_found` | No such line, contract or invoice (also: invoices of a prepaid contract) |
 | 5 | `upstream` | DIGI returned an error. Try later |
 | 6 | `network` | No connection, DNS or timeout |

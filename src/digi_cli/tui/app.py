@@ -119,7 +119,7 @@ class DigiApp(App[None]):
         if sess is None:
             self.push_screen(LoginScreen())
         elif sess.is_expired:
-            self.push_screen(LoginScreen("Your Mi DIGI session has expired. Import it again."))
+            self.push_screen(LoginScreen("Your Mi DIGI session has expired. Sign in again."))
         else:
             self.sections[self.current].activate()
 

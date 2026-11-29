@@ -581,3 +581,43 @@ def test_quitting_during_browser_sign_in_closes_the_window(fake, fake_browser) -
     assert window.closed.wait(5)
     assert time.monotonic() - started < 15
     assert not config.session_path().exists()
+
+
+@pytest.mark.parametrize("size", [(80, 24), (120, 36)])
+def test_the_consent_dialog_fits_and_its_buttons_can_be_clicked(fake, fake_browser, size) -> None:
+    from conftest import FakeWindow, signed_in_cookies
+
+    window = fake_browser(FakeWindow([signed_in_cookies(make_jwt())]))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+b")
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+        assert "empty profile" in plain(app.screen.query_one("#confirm-body Static", Static).content)
+        await pilot.click("#yes")  # raises if the button is outside the screen
+        assert await asyncio.to_thread(window.closed.wait, 10)
+        await settle(app, pilot)
+        assert not isinstance(app.screen, LoginScreen)
+
+    run_app(scenario, size=size)
+
+
+def test_esc_cancels_the_window_on_the_first_sign_in_screen(fake, fake_browser) -> None:
+    from conftest import FakeWindow
+
+    window = fake_browser(FakeWindow([[]]))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        screen = app.screen
+        assert isinstance(screen, LoginScreen) and not screen.can_go_back
+        await _consent(app, pilot)
+        assert await asyncio.to_thread(window.opened.wait, 5)
+        await pilot.press("escape")
+        assert await asyncio.to_thread(window.closed.wait, 5)
+        await settle(app, pilot)
+        assert app.screen is screen  # nothing to go back to: the screen stays, ready to try again
+        assert "cancelled" in plain(screen.query_one("#login-status", Static).content)
+        assert not screen.query_one("#import", Button).disabled
+
+    run_app(scenario)
+    assert not config.session_path().exists()

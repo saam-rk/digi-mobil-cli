@@ -172,7 +172,7 @@ class LoginScreen(Screen[None]):
                 self._start_browser_login(exe)
 
         self.app.push_screen(
-            ConfirmScreen("Sign in with a browser window", text, "Open window", variant="primary"), answered
+            ConfirmScreen("Sign in with a browser window", text, "Open window", variant="primary", wide=True), answered
         )
 
     def _start_browser_login(self, exe: Path) -> None:
@@ -186,8 +186,11 @@ class LoginScreen(Screen[None]):
 
     def _browser_login(self, exe: Path, cancel: threading.Event) -> None:
         def on_status(message: str) -> None:
-            if not cancel.is_set():
-                self._from_thread(self._status, message, "warn" if message.startswith("warning:") else "digi.accent")
+            if message.startswith("warning:"):
+                # A notification outlives this screen and a cancelled attempt: the person must see it.
+                self._from_thread(lambda: self.app.notify(message, severity="warning", timeout=60))
+            elif not cancel.is_set():
+                self._from_thread(self._status, message, "digi.accent")
 
         try:
             result = login.browser_login(
@@ -330,8 +333,10 @@ class HelpScreen(ModalScreen[None]):
 class ConfirmScreen(ModalScreen[bool]):
     BINDINGS: ClassVar = [Binding("escape", "cancel", "Cancel")]
 
-    def __init__(self, title: str, message: str, confirm: str = "Confirm", variant: str = "error") -> None:
-        super().__init__()
+    def __init__(
+        self, title: str, message: str, confirm: str = "Confirm", variant: str = "error", wide: bool = False
+    ) -> None:
+        super().__init__(classes="-wide" if wide else None)
         self.title_text = title
         self.message = message
         self.confirm = confirm
@@ -340,7 +345,8 @@ class ConfirmScreen(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-card"):
             yield Static(Text(f" {self.title_text} ", style="digi.title"), classes="modal-title")
-            yield Static(Text(self.message))
+            with VerticalScroll(id="confirm-body"):
+                yield Static(Text(self.message))
             with Horizontal(classes="buttons"):
                 yield Button("Cancel", id="no")
                 yield Button(self.confirm, id="yes", variant=self.variant)  # type: ignore[arg-type]

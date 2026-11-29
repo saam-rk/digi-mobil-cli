@@ -42,15 +42,16 @@ In the app (`digi`), the sign-in screen has the same thing: **Sign in with brows
    touch the page: it does not fill in or submit the form, does not run scripts in it and does not hide from the
    website that the browser is being debugged.
 4. Every second, the CLI reads that window's cookies at the browser level and keeps **only** those of
-   `*.digimobil.es`. When a `midigi` cookie with a session appears, it checks it against DIGI (at most once every
-   3 seconds, and only when the cookies changed).
+   `*.digimobil.es`. When a `midigi` cookie with a session appears, it checks it against DIGI: at most once every
+   3 seconds, at once when the session cookies change, and a session DIGI rejected only again after 30 seconds.
 5. When DIGI accepts it, the session is saved like `digi auth import` does, the window closes and the temporary
    profile is deleted.
 
 | What happens | Result | Your saved session |
 |--------------|--------|--------------------|
 | DIGI accepts the session | Saved, exit 0 (`"method": "browser"` in `--json`) | Replaced by the new one |
-| DIGI answers 401 (sign-in not finished, 2FA pending) | It keeps waiting; after 8 rejected checks it stops with `auth_expired` (exit 3) | Unchanged |
+| DIGI answers 401 (sign-in not finished, 2FA pending) | It keeps waiting; after 10 checks in total it stops with `auth_expired` (exit 3) | Unchanged |
+| DIGI cannot be reached during the checks | It retries; if it never can, `network` (exit 6) | Unchanged |
 | Time runs out (`--timeout`, 300 s by default, 30–1800) | `auth_timeout` (exit 3) | Unchanged |
 | You close the window, press `Ctrl+C` (`Esc` in the app) or quit the app | `cancelled` (exit 130) | Unchanged |
 | DIGI blocks the check (403, 429, captcha on the API) | `blocked` (exit 8), it stops at once | Unchanged |
@@ -70,8 +71,12 @@ flag to skip the consent question.
   captcha or anti-bot rules reject it, the CLI does not try to get around that: finish in your usual browser and
   paste the session instead.
 - **Clean-up.** The temporary profile (`digimobil-cli-login-*` in the system temporary folder) is deleted when the
-  window closes; if it cannot be deleted the CLI prints its path. A profile left by a crash is deleted on the next
-  run once it is older than two hours.
+  window closes, whatever the outcome; if it cannot be deleted the CLI prints its path on stderr (also with
+  `--json`) and the app shows a notification: delete it yourself, it may hold a live session. A profile left by a
+  crash is deleted on the next run once it is older than two hours.
+- **Edge.** Chrome, Chromium and Brave are preferred. A new Edge profile may offer, or try, to sign in to Edge with
+  your Windows/Microsoft account; that is Edge's own browser sign-in, not your usual profile, and the CLI ignores
+  it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser.
 - **Platforms.** Chrome, Edge, Chromium and Brave on Windows, macOS and Linux. Firefox is not supported. Snap or
   Flatpak browsers on Linux may be unable to use the temporary folder; use `DIGI_BROWSER` or `--paste`.
 

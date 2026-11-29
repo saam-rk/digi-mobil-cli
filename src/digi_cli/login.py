@@ -28,7 +28,8 @@ from digi_cli.errors import AuthExpired, DigiError, NetworkError, UsageError
 DEFAULT_TIMEOUT = 300.0  # seconds the window waits for the person to sign in
 POLL_INTERVAL = 1.0  # how often the throwaway profile's cookies are read (local, never reaches DIGI)
 VERIFY_INTERVAL = 3.0  # minimum time between two checks against DIGI
-MAX_VERIFICATIONS = 8  # checks against DIGI per attempt, then it gives up
+RECHECK_INTERVAL = 30.0  # a session DIGI rejected is checked again after this long, even if nothing changed
+MAX_VERIFICATIONS = 10  # checks against DIGI per attempt, then it gives up
 
 Verify = Callable[[session.Session], "str | None"]
 Status = Callable[[str], None]
@@ -145,6 +146,7 @@ def browser_login(
     open_window: WindowFactory | None = None,
     poll_interval: float = POLL_INTERVAL,
     verify_interval: float = VERIFY_INTERVAL,
+    recheck_interval: float = RECHECK_INTERVAL,
     max_verifications: int = MAX_VERIFICATIONS,
     clock: Callable[[], float] = time.monotonic,
 ) -> LoginResult:
@@ -162,26 +164,31 @@ def browser_login(
 
     on_status(f"Opening Mi DIGI in a new {name} window…")
     window_cm = factory(exe, config.WEB_LOGIN_URL)
-    with window_cm as window:
-        try:
-            result = _wait_for_session(
-                window,
-                verify,
-                cancel=cancel,
-                deadline=clock() + timeout,
-                api_host=api_host,
-                on_status=on_status,
-                browser_label=name,
-                poll_interval=poll_interval,
-                verify_interval=verify_interval,
-                max_verifications=max_verifications,
-                clock=clock,
-            )
-            on_status("Session verified. Closing the sign-in window…")
-        except browser.WindowClosed as exc:
-            raise LoginCancelled("The browser window was closed before the sign-in finished.") from exc
-    if window.leftover is not None:
-        on_status(f"warning: could not delete the temporary browser profile, remove it yourself: {window.leftover}")
+    window: Window | None = None
+    try:
+        with window_cm as window:
+            try:
+                result = _wait_for_session(
+                    window,
+                    verify,
+                    cancel=cancel,
+                    deadline=clock() + timeout,
+                    api_host=api_host,
+                    on_status=on_status,
+                    browser_label=name,
+                    poll_interval=poll_interval,
+                    verify_interval=verify_interval,
+                    recheck_interval=recheck_interval,
+                    max_verifications=max_verifications,
+                    clock=clock,
+                )
+                on_status("Session verified. Closing the sign-in window…")
+            except browser.WindowClosed as exc:
+                raise LoginCancelled("The browser window was closed before the sign-in finished.") from exc
+    finally:
+        # Whatever the outcome: a profile left on disk may hold a live Mi DIGI session.
+        if window is not None and window.leftover is not None:
+            on_status(f"warning: could not delete the temporary browser profile, delete it yourself: {window.leftover}")
     return result
 
 
@@ -203,6 +210,7 @@ def _wait_for_session(
     browser_label: str,
     poll_interval: float,
     verify_interval: float,
+    recheck_interval: float,
     max_verifications: int,
     clock: Callable[[], float],
 ) -> LoginResult:
@@ -210,15 +218,17 @@ def _wait_for_session(
         f"Sign in to Mi DIGI in the {browser_label} window (2FA and captcha included). "
         "This screen continues by itself when DIGI accepts the session."
     )
-    tried: str | None = None
+    not_before: dict[str, float] = {}  # per candidate: a rejected one is checked again only after a while
     last_check = float("-inf")
     checks = 0
-    rejected = False
+    last_error: DigiError | None = None
     for _ in _ticks(cancel, poll_interval):
         if not window.is_open():
             raise LoginCancelled("The browser window was closed before the sign-in finished.")
         if clock() >= deadline:
-            if rejected:
+            if isinstance(last_error, NetworkError):
+                raise last_error
+            if last_error is not None:
                 raise LoginTimeout(
                     "Time is up: DIGI did not accept the session from the browser window.",
                     hint="Run `digi auth login` again, or import the session by hand: digi auth login --paste",
@@ -228,24 +238,29 @@ def _wait_for_session(
                 hint="Run `digi auth login` again (use --timeout for more time) and finish signing in.",
             )
         found = _candidate(digi_cookies(window.cookies(), api_host))
-        if found is None or found[0] == tried or clock() - last_check < verify_interval:
+        now = clock()
+        if found is None or now < not_before.get(found[0], now) or now - last_check < verify_interval:
             continue
         fingerprint, sess = found
         checks += 1
-        last_check = clock()
+        last_check = now
         on_status("Checking the session with DIGI…")
         try:
             name = verify(sess)
-        except AuthExpired:
-            tried, rejected = fingerprint, True
+        except AuthExpired as exc:
+            last_error = exc
+            not_before[fingerprint] = clock() + recheck_interval
             on_status("DIGI has not accepted the session yet. Finish signing in in the browser window…")
-        except NetworkError:
+        except NetworkError as exc:
+            last_error = exc
             on_status("Could not reach DIGI to check the session; trying again…")
         else:
             if cancel.is_set():
                 raise LoginCancelled()
             return LoginResult(sess, name, "browser")
         if checks >= max_verifications:
+            if isinstance(last_error, NetworkError):
+                raise last_error
             raise AuthExpired(
                 "DIGI did not accept the session from the browser window.",
                 hint="Sign out on the website, run `digi auth login` again, or import by hand: digi auth login --paste",

@@ -119,7 +119,8 @@ def _browser_flow(exe: Path, timeout: int) -> None:
 
     def on_status(message: str) -> None:
         if message.startswith("warning:"):
-            output.note(message, "warn")
+            # Also with --json: a profile left on disk may hold a live session, the person must know.
+            print(message, file=sys.stderr, flush=True)
         elif status is not None:
             status.update(Text(message, style="digi.accent"))
         else:

@@ -1047,7 +1047,7 @@ class AccountSection(Section):
         with VerticalScroll(classes="section-scroll"):
             yield Static(classes="section-body")
             with Horizontal(classes="buttons"):
-                yield Button("Import a new session", id="relogin", variant="primary")
+                yield Button("Sign in again", id="relogin", variant="primary")
                 yield Button("Sign out", id="logout", variant="error")
 
     def fetch(self) -> dict[str, Any]:

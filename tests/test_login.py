@@ -481,3 +481,60 @@ def test_windows_prefers_chrome_over_edge(monkeypatch: pytest.MonkeyPatch, tmp_p
     chrome.parent.mkdir(parents=True)
     chrome.write_text("")
     assert browser.find_browser() == chrome
+
+
+def test_a_rejected_session_is_checked_again_after_a_while_even_if_nothing_changed() -> None:
+    window = FakeWindow([signed_in_cookies(make_jwt())])
+    calls: list[Any] = []
+
+    def verify(sess: Any) -> str:
+        calls.append(sess)
+        if len(calls) < 3:
+            raise AuthExpired()  # e.g. DIGI still finishing the 2FA on its side
+        return "Ana"
+
+    assert run(window, verify, recheck_interval=5).name == "Ana"
+    assert len(calls) == 3
+    assert window.polls > 2 * len(calls)  # it waited between the checks instead of hammering DIGI
+
+
+def test_flapping_cookies_do_not_multiply_the_checks() -> None:
+    token = make_jwt()
+    base = signed_in_cookies(token)
+    flapping = [*base, cdp_cookie("_gat", "1")]
+    window = FakeWindow([base, flapping] * 30)
+    calls: list[Any] = []
+
+    def verify(sess: Any) -> str:
+        calls.append(sess)
+        raise AuthExpired()
+
+    with pytest.raises(login.LoginTimeout):
+        run(window, verify, timeout=50, recheck_interval=1000)
+    assert len(calls) == 2  # one per distinct candidate, not one per flip
+
+
+def test_network_failures_are_reported_as_such() -> None:
+    def offline(sess: Any) -> str:
+        raise NetworkError("Could not connect to DIGI.")
+
+    with pytest.raises(NetworkError):
+        run(FakeWindow([signed_in_cookies(make_jwt())]), offline, max_verifications=3)
+    with pytest.raises(NetworkError):
+        run(FakeWindow([signed_in_cookies(make_jwt())]), offline, timeout=10)
+
+
+def test_a_profile_that_could_not_be_deleted_is_reported_whatever_the_outcome() -> None:
+    class Sticky(FakeWindow):
+        def __exit__(self, *exc: object) -> None:
+            self.leftover = Path("tmp") / "digimobil-cli-login-sticky"
+            super().__exit__(*exc)
+
+    statuses: list[str] = []
+    with pytest.raises(login.LoginCancelled):
+        run(Sticky([[]], open_for=1), lambda s: "Ana", on_status=statuses.append)
+    assert any(s.startswith("warning:") and "digimobil-cli-login-sticky" in s for s in statuses)
+
+    statuses.clear()
+    run(Sticky([signed_in_cookies(make_jwt())]), lambda s: "Ana", on_status=statuses.append)
+    assert any(s.startswith("warning:") for s in statuses)
