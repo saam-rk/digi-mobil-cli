@@ -78,7 +78,8 @@ flag to skip the consent question.
   your Windows/Microsoft account; that is Edge's own browser sign-in, not your usual profile, and the CLI ignores
   it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser.
 - **Platforms.** Chrome, Edge, Chromium and Brave on Windows, macOS and Linux. Firefox is not supported. Snap or
-  Flatpak browsers on Linux may be unable to use the temporary folder; use `DIGI_BROWSER` or `--paste`.
+  Flatpak browsers on Linux may be unable to use the temporary folder; use `DIGI_BROWSER` or `--paste`. Which
+  combinations have been tested by hand is tracked in `CONTRIBUTING.md` (*Manual tests of the browser sign-in*).
 
 ## Importing the session by hand
 

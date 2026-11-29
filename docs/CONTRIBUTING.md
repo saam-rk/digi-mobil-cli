@@ -43,3 +43,83 @@ tests/
 5. Document it in `docs/COMMANDS.md`.
 
 Write commands must follow the safeguards in `ROADMAP.md`.
+
+## Manual tests of the browser sign-in
+
+The automated tests never start a real browser or contact DIGI. Changes to `browser.py`, `login.py`, `commands/auth.py`
+or the sign-in screen need these checks by hand, **with your own account**, on each system and browser they could
+affect. Do not paste cookies, tokens, uuids or screenshots with personal data into issues or PRs: note only the
+result.
+
+### Status
+
+| System | Browser | Result | Date |
+|--------|---------|--------|------|
+| Windows 11 | Chrome | Passed (CLI and app) | 2026-11-29 |
+| Windows 11 | Edge | Pending | |
+| macOS | Chrome / Edge / Brave | Pending | |
+| Linux | Chrome / Chromium (native package) | Pending | |
+| Linux | Snap or Flatpak browser | Pending (may not work, see `AUTHENTICATION.md`) | |
+
+Update this table in the PR that ran the checks.
+
+### Picking the browser to test
+
+Without `DIGI_BROWSER`, the CLI takes the first one installed (Chrome, Chromium, Brave, then Edge). To test another
+one, point `DIGI_BROWSER` to it for that terminal only:
+
+```powershell
+# Windows (PowerShell). Edge is usually here; check the path on your computer
+$env:DIGI_BROWSER = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+uv run digi auth login
+Remove-Item Env:DIGI_BROWSER   # back to the default order
+```
+
+```bash
+# macOS
+DIGI_BROWSER="/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" uv run digi auth login
+DIGI_BROWSER="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" uv run digi auth login
+
+# Linux: a command on the PATH or a full path
+DIGI_BROWSER=microsoft-edge uv run digi auth login
+DIGI_BROWSER=chromium uv run digi auth login
+```
+
+The consent text names the browser it will open (`separate Edge window`): check it is the one you picked. The
+app (`uv run digi`) reads `DIGI_BROWSER` the same way.
+
+### Checklist
+
+Have a working session saved before you start (`uv run digi home`), so you can check it survives the failures.
+
+1. **Consent.** It names the right browser. Answering `N` (or just `Enter`) opens no window and falls back to
+   pasting; `Ctrl+C` there leaves the saved session as it was.
+2. **Isolated window.** A separate window opens on the Mi DIGI sign-in page with an empty profile: no bookmarks,
+   extensions, history or signed-in accounts. Your usual browser windows, if open, are not touched.
+3. **Sign in.** Sign in yourself (2FA and captcha if DIGI asks). The CLI continues by itself, the window closes and
+   `uv run digi auth status` and `uv run digi home` work. If DIGI's anti-bot protection rejects the window, note it:
+   that is a limit, not something to work around.
+4. **Clean-up.** No `digimobil-cli-login-*` folder is left in the temporary folder (`%TEMP%` on Windows, `$TMPDIR`
+   on macOS, `/tmp` on Linux) and no stray browser process stays running.
+5. **Closing the window.** Start again and close the window by hand: `cancelled`, exit 130, and `digi home` still
+   works with the old session. Repeat with `Ctrl+C` in the terminal.
+6. **Timeout.** `uv run digi auth login --timeout 30` and do not sign in: `auth_timeout` (exit 3) after about 30 s,
+   the window closes and the old session is kept.
+7. **JSON.** `uv run digi --json auth login`: the consent question goes to stderr and stdout has one JSON object with
+   `"method": "browser"` and no token or cookie in it.
+8. **App.** `uv run digi` → `ctrl+p` → *Sign in again* (or `ctrl+b` on the sign-in screen): the same steps; `Esc`
+   cancels and keeps the old session, and the app never freezes while the window is open.
+
+Check exit codes with `echo $LASTEXITCODE` (PowerShell) or `echo $?` (macOS/Linux).
+
+### Per browser and system
+
+- **Edge.** A new profile may show a welcome page or offer to sign in to Edge with your Microsoft/Windows account.
+  Decline it and note whether it signed in on its own: the CLI ignores it (only `*.digimobil.es` cookies are kept),
+  but it should be recorded. Check that your usual Edge windows stay open when the sign-in window closes.
+- **macOS.** No Keychain prompt should appear (the window uses `--use-mock-keychain`). Gatekeeper may ask the first
+  time a browser starts from the terminal; that is fine.
+- **Linux.** Try a natively packaged browser first. With a Snap or Flatpak one, note whether it starts and whether it
+  can use the temporary folder; if it cannot, `digi auth login` should end with `browser_unavailable` or fall back to
+  pasting, never hang. No password-store prompt should appear (`--password-store=basic`). Test under both X11 and
+  Wayland if you can.
