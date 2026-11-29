@@ -35,7 +35,8 @@ In the app (`digi`), the sign-in screen has the same thing: **Sign in with brows
 
 1. The CLI explains what is about to happen and asks for your **consent** (`y/N`; the default is no).
 2. It opens Mi DIGI in a **separate window** of a Chromium-based browser installed on your computer (Chrome,
-   Chromium, Brave or Edge, in that order; `DIGI_BROWSER` picks another one). The window uses a **new, empty profile**
+   Chromium, Brave, then Edge; Windows skips Edge unless you explicitly set `DIGI_BROWSER`). If none is selected,
+   paste the session instead. The sign-in window uses a **new, empty profile**
    in a temporary folder: your usual browser profile, its cookies, saved passwords and open sessions are never
    used or read.
 3. You sign in **yourself**, on DIGI's website: password, 2FA and captcha if DIGI asks for them. The CLI does not
@@ -74,9 +75,10 @@ flag to skip the consent question.
   window closes, whatever the outcome; if it cannot be deleted the CLI prints its path on stderr (also with
   `--json`) and the app shows a notification: delete it yourself, it may hold a live session. A profile left by a
   crash is deleted on the next run once it is older than two hours.
-- **Edge.** Chrome, Chromium and Brave are preferred. A new Edge profile may offer, or try, to sign in to Edge with
-  your Windows/Microsoft account; that is Edge's own browser sign-in, not your usual profile, and the CLI ignores
-  it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser. On at
+- **Edge.** On Windows, Edge is available **only by explicit request** (`DIGI_BROWSER`). Both the CLI and the app
+  warn before opening it that a profile containing a live session may remain and you may not be able to delete it.
+  Edge may also offer to sign in with your Microsoft account. That is Edge's own sign-in, not your usual profile;
+  the CLI ignores it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser. On at
   least one Windows 11 computer, the temporary Edge profile could not be deleted afterwards (the CLI prints its
   path); prefer Chrome there. See *Manual tests of the browser sign-in* in `CONTRIBUTING.md`.
 - **Extensions from security software.** Antivirus or other installed programs can register their own browser

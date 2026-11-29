@@ -43,7 +43,7 @@ CONSENT = (
     "cookies and saved passwords are not used.\n\n"
     "You sign in yourself on DIGI's website (2FA and captcha included). The app never sees your password or "
     "codes and does not touch the page. Once DIGI accepts the session, the app keeps only the *.digimobil.es "
-    "cookies, closes the window and deletes the temporary profile.\n\n"
+    "cookies, closes the window and {cleanup}\n\n"
     "While the window is open, its DevTools endpoint listens on 127.0.0.1: other programs running on this "
     "computer could reach it.\n\n"
     "It waits up to {minutes} min. Esc cancels and keeps your current session."
@@ -166,12 +166,16 @@ class LoginScreen(Screen[None]):
             return
         if exe is None:
             self._status(
-                "No Chrome, Edge or Chromium found (DIGI_BROWSER can point to one). "
+                "No browser selected automatically (DIGI_BROWSER can point to one). "
                 "Paste the Cookie header below instead.",
                 "warn",
             )
             return
-        text = CONSENT.format(browser=browser.browser_name(exe), minutes=max(1, round(login.DEFAULT_TIMEOUT / 60)))
+        text = CONSENT.format(
+            browser=browser.browser_name(exe),
+            cleanup=browser.cleanup_disclosure(exe),
+            minutes=max(1, round(login.DEFAULT_TIMEOUT / 60)),
+        )
 
         def answered(ok: bool | None) -> None:
             if ok and not self.importing and self in self.app.screen_stack:

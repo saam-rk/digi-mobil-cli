@@ -500,6 +500,26 @@ def test_browser_sign_in_asks_first_then_saves_the_verified_session(fake, fake_b
     assert saved["token"] == token and set(saved["cookies"]) == {"midigi", "sid"}
 
 
+def test_windows_edge_warning_precedes_app_consent(fake, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from digi_cli import browser
+
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(browser, "find_browser", lambda: Path("msedge.exe"))
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+b")
+        await pilot.pause()
+        assert isinstance(app.screen, ConfirmScreen)
+        assert "live session that you cannot delete" in app.screen.message
+        assert app.screen.focused is app.screen.query_one("#no", Button)
+        await pilot.press("escape")
+
+    run_app(scenario)
+    assert not fake.calls
+
+
 def test_browser_sign_in_declined_opens_nothing(fake, fake_browser) -> None:
     from conftest import FakeWindow
 

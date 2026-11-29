@@ -333,6 +333,23 @@ def test_auth_login_without_consent_opens_no_window_and_falls_back_to_paste(fake
     assert opened == []  # declining must not launch the usual browser either
 
 
+def test_windows_edge_warning_precedes_cli_consent(fake, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from conftest import make_jwt
+    from digi_cli import browser
+    from digi_cli.commands import auth
+
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(browser, "find_browser", lambda: Path("msedge.exe"))
+    monkeypatch.setattr(auth, "_interactive", lambda: True)
+    result = run("--json", "auth", "login", input="n\n" + midigi_cookie(make_jwt()))
+    assert result.exit_code == 0, result.stderr
+    before_prompt, prompt, _ = result.stderr.partition("Open the sign-in window?")
+    assert prompt and "cannot delete" in before_prompt
+    assert _prompted_json(result.stdout)["method"] == "paste"
+
+
 def test_auth_login_failure_keeps_the_previous_session(fake, monkeypatch) -> None:
     from conftest import FakeWindow, make_jwt, signed_in_cookies
     from digi_cli import session

@@ -36,7 +36,7 @@ CONSENT = """digi will open Mi DIGI in a [bold]separate {browser} window[/] with
 • You sign in yourself on DIGI's website (2FA and captcha included). digi never sees your password or codes
   and does not touch the page.
 • Once DIGI accepts the session, digi keeps only the [bold]*.digimobil.es[/] cookies of that window, saves them
-  like `digi auth import` does, closes the window and deletes the temporary profile.
+  like `digi auth import` does, closes the window and {cleanup}
 • While the window is open, its DevTools endpoint listens on 127.0.0.1: other programs running on this computer
   could reach it.
 
@@ -102,12 +102,14 @@ def _pick_browser() -> Path | None:
         output.note(f"{exc.message} Paste the session instead.", "warn")
         return None
     if exe is None:
-        output.note("No Chrome, Edge or Chromium found (set DIGI_BROWSER to use another one): paste the session.")
+        output.note("No browser selected automatically. Paste the session, or set DIGI_BROWSER to choose a browser.")
     return exe
 
 
 def _consent(exe: Path, timeout: int) -> bool:
-    text = CONSENT.format(browser=browser.browser_name(exe), minutes=max(1, round(timeout / 60)))
+    text = CONSENT.format(
+        browser=browser.browser_name(exe), cleanup=browser.cleanup_disclosure(exe), minutes=max(1, round(timeout / 60))
+    )
     output.err_console().print(card(Text.from_markup(text), "Sign in with a browser window"))
     return typer.confirm("Open the sign-in window?", default=False, err=True)
 

@@ -65,8 +65,10 @@ Update this table in the PR that ran the checks.
 
 ### Picking the browser to test
 
-Without `DIGI_BROWSER`, the CLI takes the first one installed (Chrome, Chromium, Brave, then Edge). To test another
-one, point `DIGI_BROWSER` to it for that terminal only:
+Without `DIGI_BROWSER`, the CLI takes the first one installed (Chrome, Chromium, Brave, then Edge on non-Windows
+systems only). On Windows with only Edge installed, check that the assisted window is not offered automatically.
+To test Edge explicitly, set `DIGI_BROWSER` for that terminal only and check that both consent prompts warn about
+an undeletable profile **before** opening a window:
 
 ```powershell
 # Windows (PowerShell). Edge is usually here; check the path on your computer

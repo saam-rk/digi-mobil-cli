@@ -61,7 +61,7 @@ class BrowserUnavailable(DigiError):
         self.leftover = leftover
         kw.setdefault(
             "hint",
-            "Install Chrome, Edge or Chromium, set DIGI_BROWSER to its executable, "
+            "Install Chrome, Chromium or Brave, set DIGI_BROWSER to a supported executable, "
             "or import the session by hand: digi auth login --paste",
         )
         super().__init__(message, **kw)
@@ -80,8 +80,7 @@ def _windows_candidates() -> list[Path]:
         r"Google\Chrome\Application\chrome.exe",
         r"Chromium\Application\chrome.exe",
         r"BraveSoftware\Brave-Browser\Application\brave.exe",
-        # Edge last: a new Edge profile may sign itself in with the Windows account.
-        r"Microsoft\Edge\Application\msedge.exe",
+        # Edge on Windows is opt-in via DIGI_BROWSER: its temporary profile may survive cleanup.
     ]
     return [Path(root) / r for r in rel for root in roots if root]
 
@@ -130,6 +129,15 @@ def browser_name(path: Path) -> str:
         if key in stem:
             return name
     return "Chrome" if "chrome" in stem else path.name
+
+
+def cleanup_disclosure(executable: Path) -> str:
+    if sys.platform == "win32" and browser_name(executable) == "Edge":
+        return (
+            "tries to delete the temporary profile. On Windows, Edge may leave a profile containing your live "
+            "session that you cannot delete. Cancel and paste instead to avoid this risk."
+        )
+    return "deletes the temporary profile."
 
 
 # -- DevTools protocol over a minimal WebSocket ----------------------------------------------------------------

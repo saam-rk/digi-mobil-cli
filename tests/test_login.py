@@ -514,17 +514,21 @@ def test_stale_profiles_are_swept(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows paths")
-def test_windows_prefers_chrome_over_edge(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_windows_only_uses_edge_with_an_explicit_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for var in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         monkeypatch.setenv(var, str(tmp_path / var))
     edge = tmp_path / "PROGRAMFILES(X86)" / "Microsoft" / "Edge" / "Application" / "msedge.exe"
     chrome = tmp_path / "PROGRAMFILES" / "Google" / "Chrome" / "Application" / "chrome.exe"
     edge.parent.mkdir(parents=True)
     edge.write_text("")
-    assert browser.find_browser() == edge
+    assert browser.find_browser() is None
     chrome.parent.mkdir(parents=True)
     chrome.write_text("")
     assert browser.find_browser() == chrome
+    assert "cannot delete" not in browser.cleanup_disclosure(chrome)
+    monkeypatch.setenv("DIGI_BROWSER", str(edge))
+    assert browser.find_browser() == edge
+    assert "live session that you cannot delete" in browser.cleanup_disclosure(edge)
 
 
 def test_a_rejected_session_is_checked_again_after_a_while_even_if_nothing_changed() -> None:
