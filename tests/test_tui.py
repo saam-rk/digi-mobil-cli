@@ -6,7 +6,6 @@ import asyncio
 import io
 import json
 import threading
-import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -183,8 +182,10 @@ def test_puk_is_masked_and_only_requested_on_demand(fake, logged_in) -> None:
 
 
 def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in) -> None:
+    gate = threading.Event()
+
     def slow(request: httpx.Request) -> httpx.Response:
-        time.sleep(0.4)
+        gate.wait(5)  # DIGI "answers" only once every key below has been pressed
         return httpx.Response(200, json=load("user_info.json"))
 
     fake.overrides["/v2/getUserInfo"] = slow
@@ -193,7 +194,9 @@ def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in
         await pilot.pause()
         assert app.sections["home"].loading
         for _ in range(6):
-            await pilot.press("r")  # no settling: these land while Home is still loading
+            await pilot.press("r")  # these land while Home is still loading
+        assert app.sections["home"].loading
+        gate.set()
         await settle(app, pilot)
         assert "Hello, Ana" in title(app, "home")
 
