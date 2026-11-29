@@ -183,3 +183,7 @@ def test_prepaid_usage_ends_at_the_estimated_termination_date() -> None:
     line = parse_contracts(body("contracts.json", "getUserContracts"))[1].lines[0]
     u = parse_usage(data, line, today=date(2026, 11, 29))
     assert (u.billing_start, u.billing_end, u.days_left) == (None, "2026-12-05", 6)
+
+    postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    u = parse_usage(data, postpaid, today=date(2026, 11, 29))
+    assert (u.billing_end, u.days_left) == (None, None)

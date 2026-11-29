@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx
 from typer.testing import CliRunner
 
-from conftest import midigi_cookie
+from conftest import load, midigi_cookie
 from digi_cli import config
 from digi_cli.cli import app, hoist_global_flags
 
@@ -17,7 +18,7 @@ def run(*args: str, input: str | None = None):
     return runner.invoke(app, list(args), input=input)
 
 
-def js(result) -> object:
+def js(result) -> Any:
     return json.loads(result.stdout)
 
 
@@ -106,8 +107,6 @@ def test_default_line_from_config(fake, logged_in) -> None:
 
 
 def test_invoices_prepaid_only_account_explains_there_are_none(fake, logged_in) -> None:
-    from conftest import load
-
     body = load("contracts.json")
     body["data"]["getUserContracts"] = [c for c in body["data"]["getUserContracts"] if c["id"] == "500002"]
     fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=body)
@@ -229,6 +228,14 @@ def test_selector_of_another_kind_is_rejected_not_used(fake, logged_in) -> None:
     assert js(run("--json", "usage", "5"))["line"]["msisdn"] == "600000003"
 
 
+def test_wrong_kind_with_no_eligible_lines(fake, logged_in) -> None:
+    contracts = load("contracts.json")["data"]["getUserContracts"]
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json={"data": contracts[1:]})
+    assert run("--json", "fiber", "1").exit_code == 2  # existing mobile, not a fiber
+    assert run("--json", "fiber").exit_code == 4  # no fiber to choose by default
+    assert set(fake.paths()) == {"/v2/getUserContracts"}
+
+
 def test_default_line_of_another_kind_falls_back_to_the_first_of_the_kind(fake, logged_in) -> None:
     assert run("--json", "config", "set", "default_line", "600000001").exit_code == 0
     r = run("--json", "fiber")
@@ -237,8 +244,6 @@ def test_default_line_of_another_kind_falls_back_to_the_first_of_the_kind(fake, 
 
 
 def test_raw_output_is_redacted(fake, logged_in) -> None:
-    from conftest import load
-
     info = load("user_info.json")["data"]["getUserInfo"]
     for args in (("--raw", "me"), ("--raw", "me", "--reveal"), ("raw", "getUserInfo")):
         r = run("--json", *args)
@@ -247,6 +252,20 @@ def test_raw_output_is_redacted(fake, logged_in) -> None:
         assert '"documentNumber"' in raw, "redaction must keep the shape of the response"
         assert info["documentNumber"] not in raw and info["email"] not in raw
     assert js(run("--json", "me", "--reveal"))["document"] == info["documentNumber"]
+
+
+def test_raw_scalar_puk_is_redacted(fake, logged_in) -> None:
+    fake.overrides["/v2/getPukNumberByMsisdn"] = lambda req: httpx.Response(200, json={"data": "12345678"})
+    r = run("--json", "raw", "getPukNumberByMsisdn")
+    assert r.exit_code == 0 and js(r) == "«redacted»"
+
+
+def test_pretty_prepaid_usage_shows_bundle_end_without_billing_start(fake, logged_in) -> None:
+    data = load("prepaid_mobile.json")["data"]
+    data.update(startBillingPeriod=None, endBillingPeriod=None, estimatedTerminationDate="2026-12-05")
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json={"data": data})
+    r = run("--pretty", "--plain", "usage", "5")
+    assert r.exit_code == 0 and "Bundle ends" in r.stdout and "2026" in r.stdout
 
 
 def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:

@@ -424,6 +424,9 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
         parts.append(per)
 
     extras: list[tuple[str, Any]] = []
+    if u.line.is_prepaid and u.billing_end and not u.billing_start:
+        left = f" · {u.days_left} days left" if u.days_left is not None else ""
+        extras.append(("Bundle ends", Text(f"{fmt_date(u.billing_end)}{left}")))
     if u.line.is_prepaid or u.balance_eur:
         extras.append(("Balance", Text(fmt_eur(u.balance_eur), style="digi.accent")))
     spent = sum(v for v in u.extra_charges_eur.values() if v)

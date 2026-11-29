@@ -80,10 +80,10 @@ def select_line(lines: list[Line], query: str | None, kinds: tuple[str, ...] = (
     """
     pool = [ln for ln in lines if ln.kind in kinds] if kinds else list(lines)
     kind_txt = "/".join(kinds) if kinds else "any"
-    if not pool:
-        raise NotFound(f"There are no {kind_txt} lines in your account.", hint="See your products with: digi lines")
     query = (query or "").strip()
     if not query:
+        if not pool:
+            raise NotFound(f"There are no {kind_txt} lines in your account.", hint="See your products with: digi lines")
         default = (config.get_setting("default_line") or "").strip()
         found = _find_line(lines, default) if default else None
         return found if found is not None and _of_kind(found, kinds) else pool[0]

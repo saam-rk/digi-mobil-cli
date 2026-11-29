@@ -403,7 +403,9 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
     # Prepaid lines send no billing period: the current bundle ends on estimatedTerminationDate.
-    end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end", "estimatedTerminationDate"))
+    end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    if end is None and line.is_prepaid:
+        end = parse_date(data.get("estimatedTerminationDate"))
     today = today or date.today()
     days_left = (end - today).days if end else None
     if days_left is not None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import platform
 import sys
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 import typer
 
@@ -12,7 +13,7 @@ from digi_cli import __version__, config, output, session
 from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
-from digi_cli.redact import redact
+from digi_cli.redact import REDACTED, redact
 from digi_cli.ui import render_banner, render_config, render_doctor, render_theme
 
 config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
@@ -42,6 +43,10 @@ def raw(
         if with_uuid:
             params["uuid"] = c.uuid
         data = c.get(path, params)
+        route = unquote(urlsplit(c.url(path)).path).rstrip("/").casefold()
+        if route.endswith(ep.PUK.casefold()) and not isinstance(data, dict):
+            # The client also accepts a bare PUK: there is no field name for redact() to recognize.
+            data = REDACTED
     output.print_json(redact(data))
 
 
