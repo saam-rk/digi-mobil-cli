@@ -26,6 +26,7 @@ flowchart LR
 | UI | `ui.py`, `theme.py` | DIGI palette, banner, panels, tables, gradient usage gauges | Data |
 | Session | `session.py` | Imports, validates, saves and loads the session; reads the expiry offline only if the token is a JWT | Network |
 | Errors | `errors.py` | Exception hierarchy with an exit code and a hint | — |
+| App (TUI) | `tui/*.py` | Textual app: sidebar, sections and sign-in. `service.py` keeps **one** `DigiClient` behind a lock (CLI pacing, no parallel requests) and caches answers until the user refreshes; rendering reuses `ui.py` | Fetch on a timer; import Textual unless the app is opened |
 
 ## Flow of `digi usage`
 

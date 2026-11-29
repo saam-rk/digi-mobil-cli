@@ -16,6 +16,16 @@ or the `#` shown by `digi lines`. If you omit it, `default_line` (`digi config`)
 
 ---
 
+## Interactive app
+
+| Command | What it does |
+|---------|--------------|
+| `digi` | In an interactive terminal, opens the app. With `--json`, `--plain` or a redirect it keeps printing the banner/JSON |
+| `digi tui` | Opens the app explicitly. Without a terminal it fails with exit 2 |
+
+Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by itself), `?` shows the keys,
+`ctrl+p` opens the command palette and `q` quits. Without a session it opens the sign-in screen.
+
 ## Session
 
 | Command | What it does |
