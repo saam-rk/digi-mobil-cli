@@ -8,7 +8,8 @@ on a timer: data is loaded when a section is opened and refreshed only when the 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
@@ -18,7 +19,7 @@ from textual.worker import NoActiveWorker, get_current_worker
 from digi_cli import session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
-from digi_cli.errors import DigiError, NotFound, UsageError
+from digi_cli.errors import Blocked, DigiError, NotFound, UsageError
 from digi_cli.models import (
     Account,
     Contract,
@@ -76,6 +77,7 @@ class DigiService:
         self._requests = threading.RLock()
         self._state = threading.Lock()
         self._client: DigiClient | None = None
+        self._blocked: Blocked | None = None
         self._cache: dict[str, Any] = {}
         self._generation = 0  # bumped on every clear: answers to older requests are not cached
 
@@ -83,6 +85,7 @@ class DigiService:
     def _get_client(self) -> DigiClient:
         """Call with ``_requests`` held."""
         with self._state:
+            _raise_if_cancelled()
             if self._client is None:
                 sess = session.load(required=True)
                 assert sess is not None
@@ -91,17 +94,41 @@ class DigiService:
                 self._client = DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL)
             return self._client
 
+    @property
+    def blocked(self) -> Blocked | None:
+        with self._state:
+            return self._blocked
+
+    @contextmanager
+    def _request(self) -> Iterator[None]:
+        with self._requests:
+            _raise_if_cancelled()
+            with self._state:
+                if self._blocked is not None:
+                    raise self._blocked
+            try:
+                yield
+            except Blocked as exc:
+                with self._state:
+                    # reset() can detach the client during I/O; the next client cannot
+                    # be created until this worker releases _requests.
+                    if self._client is not None:
+                        self._blocked = exc
+                raise
+
     def clear_cache(self) -> None:
         """Forget every answer. Never blocks: safe on the UI thread."""
         with self._state:
             self._cache.clear()
             self._generation += 1
+            self._blocked = None
 
     def reset(self) -> None:
         """Forget the client and every answer (login, logout, expired session). Never blocks."""
         with self._state:
             self._cache.clear()
             self._generation += 1
+            self._blocked = None
             old, self._client = self._client, None
         if old is not None:
             # Close it once whatever request is using it has finished, off the UI thread.
@@ -115,6 +142,7 @@ class DigiService:
         """Check a freshly imported session against DIGI. Returns the account holder's name."""
         transport = common.TRANSPORT_FACTORY()
         with self._requests, DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL) as c:
+            _raise_if_cancelled()
             info = c.user_info()
         return info.get("name") if isinstance(info, dict) else None
 
@@ -122,16 +150,15 @@ class DigiService:
         with self._state:
             if key in self._cache:
                 return self._cache[key]
-        with self._requests:
-            _raise_if_cancelled()
+        with self._request():
             with self._state:  # another worker may have fetched it while this one waited
                 if key in self._cache:
                     return self._cache[key]
                 generation = self._generation
             value = fetch(self._get_client())
-        with self._state:
-            if generation == self._generation:
-                self._cache[key] = value
+            with self._state:
+                if generation == self._generation:
+                    self._cache[key] = value
         return value
 
     # -- account and products ------------------------------------------------------
@@ -148,11 +175,14 @@ class DigiService:
         return [ln for ln in self.lines() if ln.kind == "mobile"]
 
     def default_line(self, kinds: tuple[str, ...] = ("mobile",)) -> Line | None:
+        lines = self.lines()
         try:
-            return common.select_line(self.lines(), None, kinds)
+            line = common.select_line(lines, None, kinds)
+            if line.kind in kinds:
+                return line
         except (NotFound, UsageError):
-            pool = [ln for ln in self.lines() if ln.kind in kinds]
-            return pool[0] if pool else None
+            pass
+        return next((ln for ln in lines if ln.kind in kinds), None)
 
     # -- usage ----------------------------------------------------------------------
     def usage(self, line: Line) -> Usage:
@@ -222,11 +252,17 @@ class DigiService:
 
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / f"digi_invoice_{_safe(invoice.date or '')}_{_safe(invoice.id or '')}.pdf"
-        if target.exists():
-            return target, True
-        with self._requests:
+        with self._request():
+            if target.is_file():
+                return target, True
             content = self._get_client().download(invoice.url)
-        target.write_bytes(content)
+            try:
+                with target.open("xb") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                if not target.is_file():
+                    raise
+                return target, True
         return target, False
 
     # -- top-ups --------------------------------------------------------------------
@@ -256,7 +292,7 @@ class DigiService:
 
     def puk(self, line: Line) -> str:
         """The full PUK. Not cached: it is only requested when the user asks to see it."""
-        with self._requests:
+        with self._request():
             raw = self._get_client().puk(line.msisdn or "")
         value = raw.get("puk") if isinstance(raw, dict) else raw
         value = str(value or "")

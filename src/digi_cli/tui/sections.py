@@ -249,7 +249,7 @@ class Section(Vertical):
     def activate(self) -> None:
         if not self.stale:
             return
-        blocked = self.digi_app.blocked
+        blocked = self.service.blocked
         if blocked is not None:
             # DIGI blocked or rate-limited us: do not keep asking just because the user changes section.
             self.show_error(blocked)
@@ -261,8 +261,20 @@ class Section(Vertical):
 
     def forget(self) -> None:
         """Drop everything loaded (sign in, sign out, expired session)."""
+        self.workers.cancel_node(self)
         self.data = None
         self.stale = True
+        self.loading = False
+        self.updated_at = None
+        self.set_title(self.TITLE)
+        self.body.update("")
+        for dt in self.query_children(DataTable):
+            dt.clear()
+            dt.display = False
+        for hint in self.query(".hint"):
+            hint.display = False
+        for select_id in list(self._select_options):
+            self.sync_select(select_id, [], None)
 
     def reload(self) -> None:
         self.stale = False
@@ -273,12 +285,11 @@ class Section(Vertical):
         """Runs in a thread: talk to DIGI through ``self.service`` and return what ``show`` needs."""
         raise NotImplementedError
 
-    def show(self, data: Any) -> None:
+    def show(self, data: Any, /) -> None:
         """Runs in the UI thread with the result of ``fetch``."""
         raise NotImplementedError
 
     def _work(self) -> None:
-        worker = get_current_worker()
         error: DigiError | None = None
         data: Any = None
         try:
@@ -287,13 +298,18 @@ class Section(Vertical):
             error = exc
         except Exception as exc:  # a bug must not kill the app: show it like any other error
             error = DigiError(f"Unexpected error: {exc}")
-        if worker.is_cancelled:
-            return
-        with contextlib.suppress(RuntimeError):  # the app may be closing
-            if error is not None:
-                self.app.call_from_thread(self._failed, error)
-            else:
-                self.app.call_from_thread(self._loaded, data)
+        self._deliver(self._failed if error else self._loaded, error or data)
+
+    def _deliver(self, callback: Any, result: Any) -> None:
+        worker = get_current_worker()
+
+        def deliver() -> None:
+            if not worker.is_cancelled:
+                callback(result)
+
+        if not worker.is_cancelled:
+            with contextlib.suppress(RuntimeError):  # the app may be closing
+                self.app.call_from_thread(deliver)
 
     def _loaded(self, data: Any) -> None:
         self.loading = False
@@ -311,8 +327,6 @@ class Section(Vertical):
         self.show_error(exc)
         if exc.exit_code == 3:
             self.digi_app.require_login(exc)
-        elif exc.exit_code == 8:
-            self.digi_app.blocked = exc
 
     def show_error(self, exc: DigiError) -> None:
         # Old rows must not look current next to an error.
@@ -330,11 +344,12 @@ class Section(Vertical):
     # -- selects ------------------------------------------------------------------------
     def sync_select(self, select_id: str, options: list[tuple[str, str]], value: str | None) -> None:
         select: Select[str] = self.query_one(f"#{select_id}", Select)
-        if self._select_options.get(select_id) != options:
-            select.set_options(options)
-            self._select_options[select_id] = options
-        if value is not None and select.value != value:
-            select.value = value
+        with select.prevent(Select.Changed):
+            if self._select_options.get(select_id) != options:
+                select.set_options(options)
+                self._select_options[select_id] = options
+            if value is not None and select.value != value:
+                select.value = value
         select.display = len(options) > 1
         # Hide the whole controls row when nothing in it is visible (one contract, one line…).
         row = select.parent
@@ -344,15 +359,18 @@ class Section(Vertical):
     def run_in_thread(self, fn: Any, done: Any, name: str) -> None:
         """Run ``fn()`` in a thread; call ``done(result)`` or show the error as a notification."""
 
+        if any(w.node is self and w.group == name and not w.is_cancelled for w in self.workers):
+            return
+
         def work() -> None:
             try:
                 result = fn()
             except DigiError as exc:
-                with contextlib.suppress(RuntimeError):
-                    self.app.call_from_thread(self._action_failed, exc)
-                return
-            with contextlib.suppress(RuntimeError):
-                self.app.call_from_thread(done, result)
+                self._deliver(self._action_failed, exc)
+            except OSError as exc:
+                self._deliver(self._action_failed, DigiError(f"File operation failed: {exc}"))
+            else:
+                self._deliver(done, result)
 
         self.run_worker(work, thread=True, group=name, exit_on_error=False)
 
@@ -360,8 +378,6 @@ class Section(Vertical):
         self.app.notify(exc.message + (f"\n{exc.hint}" if exc.hint and exc.exit_code != 3 else ""), severity="error")
         if exc.exit_code == 3:
             self.digi_app.require_login(exc)
-        elif exc.exit_code == 8:
-            self.digi_app.blocked = exc
 
 
 # -- home -----------------------------------------------------------------------------------
@@ -586,6 +602,11 @@ class InvoicesSection(Section):
             dt.move_cursor(row=min(cursor, len(invoices) - 1))
         self._render_hint()
 
+    def forget(self) -> None:
+        super().forget()
+        self.selected_contract = None
+        self.last_download = None
+
     def _render_hint(self) -> None:
         t = Text(" ")
         for key, label in (("↑↓", "choose"), ("d", "download PDF"), ("o", "open it")):
@@ -595,14 +616,14 @@ class InvoicesSection(Section):
         self.query_one(".hint", Static).update(t)
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id != "invoice-contract" or event.value is Select.BLANK:
+        if event.select.id != "invoice-contract" or event.value is Select.NULL:
             return
         if event.value != self.selected_contract:
             self.selected_contract = str(event.value)
             self.reload()
 
     def _selected_invoice(self) -> Invoice | None:
-        if not self.data or not self.data.get("invoices"):
+        if self.loading or not self.data or not self.data.get("invoices"):
             return None
         dt = self.query_one(DataTable)
         invoices: list[Invoice] = self.data["invoices"]
@@ -669,6 +690,10 @@ class TopUpsSection(Section):
         dt.display = False
         self.query_one("#topup-line").display = False
 
+    def forget(self) -> None:
+        super().forget()
+        self.selected_line = None
+
     def fetch(self) -> dict[str, Any]:
         lines = self.service.mobile_lines()
         if not lines:
@@ -713,7 +738,7 @@ class TopUpsSection(Section):
         self.body.update(stats_view(tiles, self.content_width()))
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.value is Select.BLANK:
+        if event.value is Select.NULL:
             return
         if event.select.id == "topup-line" and event.value != self.selected_line:
             self.selected_line = str(event.value)
@@ -837,6 +862,7 @@ class LineSection(Section):
             return
         line: Line = d["line"]
         self.selected_line = line.id
+        self.query_one("#puk-button").display = True
         self.sync_select("line-select", [(line_label(ln), ln.id) for ln in d["lines"]], line.id)
         self.set_title("Services & PUK", line_label(line))
 
@@ -861,13 +887,13 @@ class LineSection(Section):
         )
         self.body.update(Group(card(Group(header_text(line), Text(""), services), "Line services"), puk_card))
         button = self.query_one("#puk-button", Button)
-        button.display = True
         button.label = "Hide PUK" if value and self.reveal else "Show PUK"
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id != "line-select" or event.value is Select.BLANK:
+        if event.select.id != "line-select" or event.value is Select.NULL:
             return
         if event.value != self.selected_line:
+            self.workers.cancel_group(self, "puk")
             self.selected_line = str(event.value)
             self.reveal = False
             self.reload()
@@ -877,7 +903,7 @@ class LineSection(Section):
             self.action_toggle_puk()
 
     def action_toggle_puk(self) -> None:
-        if not self.data or not self.data.get("lines"):
+        if self.loading or not self.data or not self.data.get("lines"):
             return
         line: Line = self.data["line"]
         if self.reveal:
@@ -897,12 +923,14 @@ class LineSection(Section):
             self.show(self.data)
 
     def deactivate(self) -> None:
+        self.workers.cancel_group(self, "puk")
         if self.reveal and self.data:
             self.reveal = False
             self.show(self.data)
 
     def forget(self) -> None:
         super().forget()
+        self.selected_line = None
         self.puk.clear()
         self.reveal = False
 
@@ -931,6 +959,10 @@ class FiberSection(Section):
         if line.id != self.selected_line:
             self.selected_line = line.id
             self.stale = True
+
+    def forget(self) -> None:
+        super().forget()
+        self.selected_line = None
 
     def fetch(self) -> dict[str, Any]:
         lines = [ln for ln in self.service.lines() if ln.kind == "fiber"]
@@ -967,7 +999,7 @@ class FiberSection(Section):
         self.body.update(card(Group(*parts), "Fiber and router"))
 
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id != "fiber-select" or event.value is Select.BLANK:
+        if event.select.id != "fiber-select" or event.value is Select.NULL:
             return
         if event.value != self.selected_line:
             self.selected_line = str(event.value)
@@ -1072,7 +1104,9 @@ class AccountSection(Section):
             ]
             parts.append(card(kv_grid(srows), "Mi DIGI session", "the token is never shown in full"))
 
-        settings = [(k.replace("_", " ").capitalize(), str(v) if v else None) for k, v in d["settings"].items()]
+        settings: list[tuple[str, RenderableType | None]] = [
+            (k.replace("_", " ").capitalize(), str(v) if v else None) for k, v in d["settings"].items()
+        ]
         settings.append(("Folder", str(config.config_dir())))
         parts.append(card(kv_grid(settings), "Settings", "change them with: digi config set"))
         self.body.update(Group(*parts))

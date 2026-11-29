@@ -71,7 +71,6 @@ class DigiApp(App[None]):
     TITLE = "Mi DIGI"
     SUB_TITLE = "unofficial"
     CSS_PATH = "digi.tcss"
-    HORIZONTAL_BREAKPOINTS: ClassVar = [(0, "-narrow"), (100, "-wide")]
 
     BINDINGS: ClassVar = [
         *(Binding(str(i), f"goto('{s.KEY}')", s.TITLE, show=False) for i, s in enumerate(SECTIONS, 1)),
@@ -82,13 +81,12 @@ class DigiApp(App[None]):
 
     def __init__(self, service: DigiService | None = None) -> None:
         super().__init__()
+        self.HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
         # The Rich building blocks of digi_cli.ui use named styles (digi.accent, muted…).
         self.console.push_theme(THEME)
         self.service = service or DigiService()
         self.sections: dict[str, Section] = {}
         self.current = SECTIONS[0].KEY
-        # Set when DIGI blocks or rate-limits a request: sections stop loading until the user refreshes.
-        self.blocked: DigiError | None = None
 
     # -- layout ---------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -195,7 +193,6 @@ class DigiApp(App[None]):
             # Holding r must not queue a pile of requests against the account.
             self.notify("Still loading…", timeout=1.5)
             return
-        self.blocked = None  # an explicit refresh is the user's decision to try again
         self.service.clear_cache()
         for section in self.sections.values():
             section.stale = True
@@ -233,7 +230,7 @@ class DigiApp(App[None]):
         )
 
     def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
-        if self._main_on_top():
+        if screen is self.default_screen:
             for i, s in enumerate(SECTIONS, 1):
                 yield SystemCommand(f"Go to {s.TITLE}", f"Open the {s.TITLE} section (key {i})", self._goto_cb(s.KEY))
             yield SystemCommand("Refresh", "Ask DIGI again for the data on screen (key r)", self.action_refresh)
@@ -247,16 +244,18 @@ class DigiApp(App[None]):
 
     # -- session events ------------------------------------------------------------------
     def _forget_everything(self) -> None:
-        self.blocked = None
-        self.service.reset()
         for section in self.sections.values():
             section.forget()
+        self.service.reset()
 
     def require_login(self, exc: DigiError | None = None) -> None:
         """The session is missing or DIGI rejected it: ask for a new one."""
-        if isinstance(self.screen, LoginScreen):
-            return
         self._forget_everything()
+        if isinstance(self.screen, LoginScreen):
+            self.screen.can_go_back = False
+            return
+        while not self._main_on_top():
+            self.pop_screen()
         self._update_who()
         message = exc.message if exc else None
         self.push_screen(LoginScreen(message))
@@ -264,7 +263,7 @@ class DigiApp(App[None]):
     def logged_in(self, name: str | None) -> None:
         self._forget_everything()
         self._update_who()
-        while isinstance(self.screen, LoginScreen):
+        while not self._main_on_top():
             self.pop_screen()
         self.notify(f"Hello{', ' + name if name else ''}! Session imported.", title="Mi DIGI", timeout=4)
         self.show_section(self.current)  # every section is stale now, so this reloads it

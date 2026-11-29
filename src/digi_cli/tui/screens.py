@@ -93,6 +93,7 @@ class LoginScreen(Screen[None]):
 
     def action_back(self) -> None:
         if self.can_go_back:
+            self.workers.cancel_node(self)
             self.dismiss()
 
     def action_open_browser(self) -> None:
@@ -140,7 +141,6 @@ class LoginScreen(Screen[None]):
                         "Network → a GET request to midigi-backend-es → Request Headers → cookie."
                     ),
                 ) from exc
-            session.save(sess)
         except DigiError as exc:
             with contextlib.suppress(RuntimeError):
                 self.app.call_from_thread(self._failed, exc)
@@ -150,9 +150,11 @@ class LoginScreen(Screen[None]):
                 self.app.call_from_thread(self._failed, DigiError(f"Unexpected error: {exc}"))
             return
         with contextlib.suppress(RuntimeError):
-            self.app.call_from_thread(self._done, name)
+            self.app.call_from_thread(self._done, sess, name)
 
     def _failed(self, exc: DigiError) -> None:
+        if self not in self.app.screen_stack:
+            return
         self.importing = False
         self.query_one("#import", Button).disabled = False
         msg = f"✗ {exc.message}"
@@ -160,7 +162,18 @@ class LoginScreen(Screen[None]):
             msg += f"\n→ {exc.hint}"
         self._status(msg, "err")
 
-    def _done(self, name: str | None) -> None:
+    def _done(self, sess: session.Session, name: str | None) -> None:
+        # A thread can finish verification after the user cancelled the import.
+        if self not in self.app.screen_stack:
+            return
+        try:
+            session.save(sess)
+        except DigiError as exc:
+            self._failed(exc)
+            return
+        except OSError as exc:
+            self._failed(DigiError(f"Could not save the session: {exc}"))
+            return
         self.query_one("#cookie-input", Input).value = ""
         self.digi_app.logged_in(name)
 
