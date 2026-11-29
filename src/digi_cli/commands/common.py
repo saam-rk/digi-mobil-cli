@@ -110,20 +110,36 @@ def select_line(lines: list[Line], query: str | None, kinds: tuple[str, ...] = (
     raise NotFound(f"No line «{query}» found.", hint="List your lines with: digi lines")
 
 
+def _no_invoices_for_prepaid() -> NotFound:
+    return NotFound(
+        "Prepaid contracts have no invoices.",
+        hint="See your top-ups with: digi recharges",
+    )
+
+
 def select_contract(contracts: list[Contract], query: str | None, postpaid: bool = False) -> Contract:
-    pool = [c for c in contracts if not postpaid or not c.is_prepaid] or contracts
-    if not pool:
+    """Pick a contract. With ``postpaid=True`` prepaid contracts are never returned (they have no invoices)."""
+    if not contracts:
         raise NotFound("There are no contracts in your account.")
+    pool = [c for c in contracts if not postpaid or not c.is_prepaid]
+    if not pool:
+        raise _no_invoices_for_prepaid()
     query = (query or config.get_setting("default_contract") or "").strip()
     if not query:
         return pool[0]
     q = query.casefold()
+    found: Contract | None = None
     for c in contracts:
         if query in {c.id, c.number} or q == (c.alias or "").casefold():
-            return c
-    if query.isdigit() and 1 <= int(query) <= len(contracts) and len(query) <= 2:
-        return contracts[int(query) - 1]
-    raise NotFound(f"No contract «{query}» found.", hint="List your contracts with: digi contracts")
+            found = c
+            break
+    if found is None and query.isdigit() and 1 <= int(query) <= len(contracts) and len(query) <= 2:
+        found = contracts[int(query) - 1]
+    if found is None:
+        raise NotFound(f"No contract «{query}» found.", hint="List your contracts with: digi contracts")
+    if postpaid and found.is_prepaid:
+        raise _no_invoices_for_prepaid()
+    return found
 
 
 def contract_of(contracts: list[Contract], line: Line) -> Contract | None:

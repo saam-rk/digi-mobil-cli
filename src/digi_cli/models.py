@@ -503,19 +503,36 @@ class Recharge(Model):
     raw: Any = None
 
 
-def parse_recharges(data: Any) -> list[Recharge]:
+_RECHARGE_KEYS = ("date", "rechargeDate", "topupDate", "createdAt", "amount", "price", "value", "importe")
+
+
+def _recharge_items(data: Any) -> list[Any]:
+    if isinstance(data, list):
+        return data
     if isinstance(data, dict):
-        items = pick(data, "items", "recharges", "topups", "history", default=None)
-        if items is None:
-            items = [data] if data else []
-    elif isinstance(data, list):
-        items = data
-    else:
-        raise ApiChanged("The top-ups do not have the expected shape.")
+        if not data:
+            return []
+        for key in ("items", "recharges", "topups", "history"):
+            if isinstance(data.get(key), list):
+                return data[key]
+        if any(k in data for k in _RECHARGE_KEYS):
+            return [data]
+        # getLastRecharge returns a mapping from phone number to latest top-up.
+        inner = data.get("data")
+        if isinstance(inner, dict) and all(
+            re.fullmatch(r"\+?[0-9]+", k) and isinstance(v, dict) for k, v in inner.items()
+        ):
+            return [{**v, "msisdn": k} for k, v in inner.items()]
+        if inner == []:
+            return []
+    raise ApiChanged("The top-ups do not have the expected shape.")
+
+
+def parse_recharges(data: Any) -> list[Recharge]:
     out = []
-    for r in items:
-        if not isinstance(r, dict):
-            continue
+    for r in _recharge_items(data):
+        if not isinstance(r, dict) or not any(k in r for k in _RECHARGE_KEYS):
+            raise ApiChanged("The top-ups do not have the expected shape.")
         out.append(
             Recharge(
                 date=_iso(parse_date(pick(r, "date", "rechargeDate", "topupDate", "createdAt"))),

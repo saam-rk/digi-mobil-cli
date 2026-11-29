@@ -14,6 +14,7 @@ from digi_cli.models import (
     parse_estimated,
     parse_invoices,
     parse_number,
+    parse_recharges,
     parse_services,
     parse_usage,
     to_gb,
@@ -99,6 +100,41 @@ def test_usage_rejects_unknown_shape() -> None:
     line = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
     with pytest.raises(ApiChanged):
         parse_usage({"foo": 1}, line)
+
+
+def test_recharges_last_recharge_keyed_by_msisdn() -> None:
+    real_shape = {
+        "result": 1,
+        "data": {"600000003": {"amount": 10, "date": {"year": "2026", "month": "11", "day": "12", "hour": "18"}}},
+    }
+    [r] = parse_recharges(real_shape)
+    assert (r.msisdn, r.amount_eur, r.date) == ("600000003", 10.0, "2026-11-12")
+
+
+def test_recharges_list_shape_and_empty_results() -> None:
+    [r] = parse_recharges([{"date": "2026-11-12", "amount": "10,00", "msisdn": "600000003"}])
+    assert r.amount_eur == 10.0 and r.date == "2026-11-12"
+    for key in ("items", "recharges", "topups", "history"):
+        assert parse_recharges({key: []}) == []
+    assert parse_recharges([]) == []
+    assert parse_recharges({}) == []
+    assert parse_recharges({"result": 1, "data": {}}) == []
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"result": 1, "something": "else"},
+        {"data": {"600000003": {"unknown": 1}}},
+        {"data": {"metadata": {"value": 5}}},
+        {"data": False},
+        {"items": 3},
+        {"history": ["unknown"]},
+    ],
+)
+def test_recharges_unknown_shape_is_an_error_not_an_empty_row(data) -> None:
+    with pytest.raises(ApiChanged):
+        parse_recharges(data)
 
 
 def test_invoices_sorted_and_status() -> None:

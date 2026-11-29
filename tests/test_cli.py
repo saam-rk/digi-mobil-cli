@@ -58,6 +58,21 @@ def test_auth_import_status_logout(fake) -> None:
     assert run("--json", "auth", "status").exit_code == 3
 
 
+def test_auth_import_401_with_only_midigi_cookie_suggests_full_header(fake) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(401, json={"_error": {"message": 401}})
+    r = run("--json", "auth", "import", "--stdin", input=midigi_cookie("0db9" + "a" * 36))
+    assert r.exit_code == 3
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "auth_expired" and "full Cookie header" in err["hint"]
+    assert not config.session_path().exists()
+
+    # With the full Cookie header the normal message is kept.
+    header = f"cookie: _ga=GA1.2.3; midigi={midigi_cookie('0db9' + 'a' * 36)}"
+    r = run("--json", "auth", "import", "--stdin", input=header)
+    assert r.exit_code == 3
+    assert "full Cookie header" not in json.loads(r.stderr)["error"]["hint"]
+
+
 def test_lines(fake, logged_in) -> None:
     r = run("--json", "lines")
     assert r.exit_code == 0, r.stderr
@@ -88,6 +103,28 @@ def test_usage_all(fake, logged_in) -> None:
 def test_default_line_from_config(fake, logged_in) -> None:
     assert run("--json", "config", "set", "default_line", "600000002").exit_code == 0
     assert js(run("--json", "usage"))["line"]["msisdn"] == "600000002"
+
+
+def test_invoices_prepaid_only_account_explains_there_are_none(fake, logged_in) -> None:
+    from conftest import load
+
+    body = load("contracts.json")
+    body["data"]["getUserContracts"] = [c for c in body["data"]["getUserContracts"] if c["id"] == "500002"]
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=body)
+
+    for sub in ("list", "last", "next", "download"):
+        r = run("--json", "invoices", sub)
+        assert r.exit_code == 4, (sub, r.stderr)
+        err = json.loads(r.stderr)["error"]
+        assert "Prepaid contracts have no invoices" in err["message"] and "digi recharges" in err["hint"]
+    assert not any("invoices" in p or "invoice" in p.lower() for p in fake.paths())
+
+
+def test_invoices_explicit_prepaid_contract_is_rejected(fake, logged_in) -> None:
+    r = run("--json", "invoices", "list", "--contract", "500002")
+    assert r.exit_code == 4
+    assert "Prepaid contracts have no invoices" in json.loads(r.stderr)["error"]["message"]
+    assert "/v2/contract/500002/invoices" not in fake.paths()
 
 
 def test_invoices(fake, logged_in, tmp_path: Path) -> None:
@@ -122,7 +159,9 @@ def test_services_puk_fiber_notifications_recharges(fake, logged_in) -> None:
 
     rec = js(run("--json", "recharges", "Tarjeta viajes"))
     assert len(rec["recharges"]) == 3
-    assert js(run("--json", "recharges", "--last"))["recharges"][0]["amount_eur"] == 10.0
+    last = js(run("--json", "recharges", "--last"))["recharges"]
+    assert len(last) == 1
+    assert last[0]["amount_eur"] == 10.0 and last[0]["date"] == "2026-11-12" and last[0]["msisdn"] == "600000003"
 
 
 def test_home_json(fake, logged_in) -> None:

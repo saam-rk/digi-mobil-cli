@@ -11,16 +11,18 @@ from rich.text import Text
 
 from digi_cli import config, output, session
 from digi_cli.commands.common import guard
-from digi_cli.errors import NotAuthenticated, UsageError
+from digi_cli.errors import AuthExpired, NotAuthenticated, UsageError
 from digi_cli.ui import card, render_auth_status
 
 app = typer.Typer(help="Mi DIGI session: guided login, import, status and logout.", no_args_is_help=True)
 
 GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser (it opens now).
 [bold]2.[/] Open DevTools with [digi.accent]F12[/].
-[bold]3.[/] Copy the session in one of these two ways:
-   [digi.accent]A[/]  Application → Cookies → midigi.digimobil.es → [bold]midigi[/] → copy the Value
-   [digi.accent]B[/]  Network → any request to midigi-backend-es → Request Headers → [bold]cookie[/]
+[bold]3.[/] Copy the session (recommended: the full Cookie header):
+   [digi.accent]B[/]  Network → reload → a GET request to midigi-backend-es → Request Headers → [bold]cookie[/]
+      [muted](copy the whole value; not the OPTIONS request)[/]
+   [digi.accent]A[/]  Storage/Application → Cookies → midigi.digimobil.es → [bold]midigi[/] → Value
+      [muted](often not enough: DIGI may reject it with a 401)[/]
 [bold]4.[/] Paste it below. The input is [bold]hidden[/] and is not saved in your history.
 
 [muted]The CLI never asks for your password or tries to get around DIGI's captcha.[/]"""
@@ -41,7 +43,20 @@ def _do_import(text: str, uuid: str | None, verify: bool) -> None:
     name = None
     if verify:
         with output.working("Checking the session with DIGI…"):
-            name = _verify(sess)
+            try:
+                name = _verify(sess)
+            except AuthExpired as exc:
+                if len(sess.cookies) > 1:
+                    raise
+                missing = "Only the `midigi` cookie was imported." if sess.cookies else "No cookies were imported."
+                raise AuthExpired(
+                    "DIGI did not accept the session (401).",
+                    hint=(
+                        f"{missing} Sign in again and paste the full Cookie header "
+                        "(option B): Network → a GET request to midigi-backend-es → Request Headers → cookie."
+                    ),
+                    details=exc.details,
+                ) from exc
     path = session.save(sess)
     data = sess.public_dict() | {"verified": verify, "saved_to": str(path)}
     if output.STATE.json:
@@ -69,7 +84,7 @@ def _read_secret(prompt: str) -> str:
 @guard
 def login(
     no_browser: bool = typer.Option(False, "--no-browser", help="Do not open the browser."),
-    uuid: str = typer.Option(None, "--uuid", help="uuid, if you are going to paste a bare JWT."),
+    uuid: str = typer.Option(None, "--uuid", help="uuid, if you are going to paste a bare token."),
     verify: bool = typer.Option(True, "--verify/--no-verify", help="Check the session against DIGI."),
 ) -> None:
     """Guided login: opens Mi DIGI in the browser and asks you to paste the session."""
@@ -89,10 +104,10 @@ def login(
 def import_(
     stdin: bool = typer.Option(False, "--stdin", help="Read the session from standard input."),
     cookie: str = typer.Option(None, "--cookie", help="Inline session (discouraged: it stays in your history)."),
-    uuid: str = typer.Option(None, "--uuid", help="uuid, if you pass a bare JWT."),
+    uuid: str = typer.Option(None, "--uuid", help="uuid, if you pass a bare token."),
     verify: bool = typer.Option(True, "--verify/--no-verify", help="Check the session against DIGI."),
 ) -> None:
-    """Import the browser session (`midigi` cookie, Cookie header or JWT + --uuid)."""
+    """Import the browser session (full Cookie header recommended; or the `midigi` cookie, or a token + --uuid)."""
     if cookie:
         output.note("Warning: --cookie leaves the token in your shell history. Prefer `digi auth import`.", "warn")
         text = cookie
@@ -106,7 +121,7 @@ def import_(
 @app.command("status")
 @guard
 def status() -> None:
-    """Session status without connecting (expiry read from the JWT). Exits with 3 if it is not valid."""
+    """Session status without connecting (expiry only known if the token is a JWT). Exits with 3 if not valid."""
     sess = session.load(required=False)
     if sess is None:
         data = {"logged_in": False}

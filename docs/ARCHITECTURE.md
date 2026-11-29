@@ -24,7 +24,7 @@ flowchart LR
 | Model | `models.py` | Turns raw responses into stable `dataclasses` (`Line`, `Usage`, `Invoice`…), tolerant to missing fields | Render |
 | Output | `output.py` | Decides the mode (JSON with `--json` or when stdout is not a TTY) and writes errors as JSON on stderr | — |
 | UI | `ui.py`, `theme.py` | DIGI palette, banner, panels, tables, gradient usage gauges | Data |
-| Session | `session.py` | Imports, validates, saves and loads the session; decodes the JWT expiry offline | Network |
+| Session | `session.py` | Imports, validates, saves and loads the session; reads the expiry offline only if the token is a JWT | Network |
 | Errors | `errors.py` | Exception hierarchy with an exit code and a hint | — |
 
 ## Flow of `digi usage`
