@@ -33,7 +33,7 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `error.code` | string | Stable identifier: `error`, `usage`, `auth_missing`, `auth_expired`, `not_found`, `upstream`, `network`, `api_changed`, `blocked` |
+| `error.code` | string | Stable identifier: `error`, `usage`, `auth_missing`, `auth_expired`, `not_found`, `upstream`, `network`, `api_changed`, `blocked`; `digi auth login` can also give `auth_timeout`, `cancelled` and `browser_unavailable` |
 | `error.message` | string | Human-readable description |
 | `error.exit_code` | int | Same as the process exit code |
 | `error.hint` | string | Optional. What to do next |
@@ -42,13 +42,16 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 | Exit | `code` | What to do |
 |-----:|--------|------------|
 | 1 | `error` | Unclassified. Report the message |
+| 1 | `browser_unavailable` | `auth login` could not start or follow the sign-in window. Paste the session instead |
 | 2 | `usage` | Wrong arguments, a line selector that matches several lines, or a line of the wrong kind |
 | 3 | `auth_missing` / `auth_expired` | The person must run `digi auth login` in their own terminal |
+| 3 | `auth_timeout` | `auth login`: nobody finished signing in in the window in time. The saved session is unchanged |
 | 4 | `not_found` | No such line, contract or invoice (also: invoices of a prepaid contract) |
 | 5 | `upstream` | DIGI returned an error. Try later |
 | 6 | `network` | No connection, DNS or timeout |
 | 7 | `api_changed` | DIGI's response has an unexpected shape |
 | 8 | `blocked` | 403, 429 or captcha. Stop: do not retry |
+| 130 | `cancelled` | `auth login`: the person closed the window or pressed Ctrl+C. The saved session is unchanged |
 
 ## Shared objects
 
@@ -296,7 +299,7 @@ fails.
 
 | Command | Output |
 |---------|--------|
-| `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI) and `saved_to` (local session path) |
+| `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI), `method` (`browser`: signed in through the sign-in window; `paste`: pasted or piped) and `saved_to` (local session path). In a terminal, `auth login` writes its consent question to stderr before any result |
 | `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
 | `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract"}, "path"}` |
 | `digi version` | `{"name", "version", "official", "python"}` |

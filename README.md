@@ -53,12 +53,14 @@ On Windows it works in **Windows Terminal** and PowerShell. In the legacy `cmd.e
 ## Getting started
 
 ```bash
-digi auth login      # opens Mi DIGI: sign in, copy the full Cookie header and paste it (hidden input)
+digi auth login      # asks first, then opens Mi DIGI in a separate, temporary browser window: sign in there
 digi home
 ```
 
-The CLI **never asks for your password** and does not try to get around DIGI's captcha: it reuses your browser
-session. Why, and step by step: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
+The CLI **never asks for your password** and does not try to get around DIGI's captcha: you sign in yourself on
+DIGI's website (2FA and captcha included) in a window with an empty profile, and the CLI keeps the verified session.
+No browser on that machine? `digi auth login --paste` imports the Cookie header copied from DevTools. Why, and step
+by step: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
 
 ## For scripts and agents
 

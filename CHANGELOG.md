@@ -2,6 +2,15 @@
 
 ## Unreleased (experiment)
 
+- Sign in with a browser window: `digi auth login` and **Sign in with browser** in the app ask for consent, open
+  Mi DIGI in a separate Chrome/Edge/Chromium/Brave window with a new temporary profile, wait while you sign in
+  there (2FA and captcha included), verify the session with DIGI, save it and delete the profile. No DevTools or
+  copying. The window never touches the page and only `*.digimobil.es` cookies are kept. Cancel, timeout
+  (`--timeout`), a closed window or a rejected session never replace the saved session.
+- `digi auth login --paste` (or `--no-browser`, or a pipe on standard input) keeps the manual Cookie-header import.
+  `auth login` / `auth import` JSON gains `method` (`browser` or `paste`); new error codes `auth_timeout`,
+  `cancelled` (exit 130) and `browser_unavailable`.
+
 - Interactive app built with Textual: `digi` (in an interactive terminal) or `digi tui`. Sidebar with Home,
   Usage, Invoices (PDF download that never overwrites), Top-ups, Lines, Services & PUK (PUK requested and shown
   only on demand), Fiber, Notifications and Account; sign-in screen with hidden paste and verification.
