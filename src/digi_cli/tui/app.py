@@ -119,7 +119,7 @@ class DigiApp(App[None]):
         if sess is None:
             self.push_screen(LoginScreen())
         elif sess.is_expired:
-            self.push_screen(LoginScreen("Your Mi DIGI session has expired. Import it again."))
+            self.push_screen(LoginScreen("Your Mi DIGI session has expired. Sign in again."))
         else:
             self.sections[self.current].activate()
 
@@ -234,7 +234,9 @@ class DigiApp(App[None]):
             for i, s in enumerate(SECTIONS, 1):
                 yield SystemCommand(f"Go to {s.TITLE}", f"Open the {s.TITLE} section (key {i})", self._goto_cb(s.KEY))
             yield SystemCommand("Refresh", "Ask DIGI again for the data on screen (key r)", self.action_refresh)
-            yield SystemCommand("Import a new session", "Paste a new Cookie header from Mi DIGI", self.action_login)
+            yield SystemCommand(
+                "Sign in again", "Sign in with a browser window or paste a Cookie header", self.action_login
+            )
             yield SystemCommand("Sign out", "Delete the session saved on this computer", self.action_logout)
             yield SystemCommand("Help", "Keyboard shortcuts (key ?)", self.action_help)
         yield from super().get_system_commands(screen)

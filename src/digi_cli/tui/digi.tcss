@@ -219,6 +219,17 @@ HelpScreen, ConfirmScreen {
 
 #confirm-card {
     width: 60;
+    max-height: 100%;
+}
+
+ConfirmScreen.-wide #confirm-card {
+    width: 84;
+}
+
+/* A long message (the sign-in window consent) scrolls; the buttons always stay visible. */
+#confirm-body {
+    height: auto;
+    max-height: 50vh;
 }
 
 .modal-title {

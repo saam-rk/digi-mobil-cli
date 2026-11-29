@@ -15,13 +15,86 @@ Imitating the first or trying to bypass the second would mean circumventing a DI
 - You solve 2FA and the captcha yourself, on the official website.
 - If DIGI changes the login, the CLI keeps working.
 
-## Importing the session step by step
+There are two ways to hand that session over: a **dedicated sign-in window** (recommended, no DevTools) and
+**pasting the Cookie header** (for machines without a usable browser). Both are verified with DIGI before anything
+is saved.
+
+### Is there an official delegated sign-in?
+
+No delegated authorization (OAuth, device code, app tokens or similar) was found in the observed Mi DIGI frontend
+and API notes (`API.md`): the website signs in with `/login` and `/login/2fa`, protected as described above, and
+keeps the session in cookies. If DIGI ever offers one, it should replace the window described below.
+
+## Sign in with a browser window (recommended)
 
 ```bash
 digi auth login
 ```
 
-It opens `https://midigi.digimobil.es/login` in your browser and waits for you to paste the session.
+In the app (`digi`), the sign-in screen has the same thing: **Sign in with browser** (`ctrl+b`).
+
+1. The CLI explains what is about to happen and asks for your **consent** (`y/N`; the default is no).
+2. It opens Mi DIGI in a **separate window** of a Chromium-based browser installed on your computer (Chrome,
+   Chromium, Brave, then Edge; Windows skips Edge unless you explicitly set `DIGI_BROWSER`). If none is selected,
+   paste the session instead. The sign-in window uses a **new, empty profile**
+   in a temporary folder: your usual browser profile, its cookies, saved passwords and open sessions are never
+   used or read.
+3. You sign in **yourself**, on DIGI's website: password, 2FA and captcha if DIGI asks for them. The CLI does not
+   touch the page: it does not fill in or submit the form, does not run scripts in it and does not hide from the
+   website that the browser is being debugged.
+4. Every second, the CLI reads that window's cookies at the browser level and keeps **only** those of
+   `*.digimobil.es`. When a `midigi` cookie with a session appears, it checks it against DIGI: at most once every
+   3 seconds, at once when the session cookies change, and a session DIGI rejected only again after 30 seconds.
+5. When DIGI accepts it, the session is saved like `digi auth import` does, the window closes and the temporary
+   profile is deleted.
+
+| What happens | Result | Your saved session |
+|--------------|--------|--------------------|
+| DIGI accepts the session | Saved, exit 0 (`"method": "browser"` in `--json`) | Replaced by the new one |
+| DIGI answers 401 (sign-in not finished, 2FA pending) | It keeps waiting; after 10 checks in total it stops with `auth_expired` (exit 3) | Unchanged |
+| DIGI cannot be reached during the checks | It retries; if it never can, `network` (exit 6) | Unchanged |
+| Time runs out (`--timeout`, 300 s by default, 30–1800) | `auth_timeout` (exit 3) | Unchanged |
+| You close the window, press `Ctrl+C` (`Esc` in the app) or quit the app | `cancelled` (exit 130) | Unchanged |
+| DIGI blocks the check (403, 429, captcha on the API) | `blocked` (exit 8), it stops at once | Unchanged |
+| No supported browser found, or it cannot be followed | Falls back to pasting the session (`browser_unavailable` if it fails after starting) | Unchanged |
+
+The window is **only** used when you are at a terminal: if standard input is a pipe, or with `--paste`,
+`--no-browser`, `--uuid` or `--no-verify`, `digi auth login` asks you to paste the session as before. There is no
+flag to skip the consent question.
+
+### Limits you should know
+
+- **The DevTools endpoint.** The CLI follows the window through the browser's DevTools protocol, which listens on
+  `127.0.0.1` on a random port while the window is open (seconds to a few minutes). Other programs running on your
+  computer could connect to it during that time and read the cookies of that throwaway profile (only Mi DIGI).
+  The consent text says so. If that is not acceptable on a machine, use `digi auth login --paste`.
+- **DIGI's anti-bot protection decides.** The window is an ordinary browser, not a disguised one. If DIGI's
+  captcha or anti-bot rules reject it, the CLI does not try to get around that: finish in your usual browser and
+  paste the session instead.
+- **Clean-up.** The temporary profile (`digimobil-cli-login-*` in the system temporary folder) is deleted when the
+  window closes, whatever the outcome; if it cannot be deleted the CLI prints its path on stderr (also with
+  `--json`) and the app shows a notification: delete it yourself, it may hold a live session. A profile left by a
+  crash is deleted on the next run once it is older than two hours.
+- **Edge.** On Windows, Edge is available **only by explicit request** (`DIGI_BROWSER`). Both the CLI and the app
+  warn before opening it that a profile containing a live session may remain and you may not be able to delete it.
+  Edge may also offer to sign in with your Microsoft account. That is Edge's own sign-in, not your usual profile;
+  the CLI ignores it (only `*.digimobil.es` cookies are kept). Decline it, or point `DIGI_BROWSER` to another browser. On at
+  least one Windows 11 computer, the temporary Edge profile could not be deleted afterwards (the CLI prints its
+  path); prefer Chrome there. See *Manual tests of the browser sign-in* in `CONTRIBUTING.md`.
+- **Extensions from security software.** Antivirus or other installed programs can register their own browser
+  extension for every profile, so it may also appear in the "empty" sign-in window.
+- **Platforms.** Chrome, Edge, Chromium and Brave on Windows, macOS and Linux. Firefox is not supported. Snap or
+  Flatpak browsers on Linux may be unable to use the temporary folder; use `DIGI_BROWSER` or `--paste`. Which
+  combinations have been tested by hand is tracked in `CONTRIBUTING.md` (*Manual tests of the browser sign-in*).
+
+## Importing the session by hand
+
+```bash
+digi auth login --paste      # opens Mi DIGI in your usual browser and waits for you to paste the session
+digi auth login --no-browser # same, without opening any browser
+```
+
+It waits for you to paste the session.
 
 1. Sign in to Mi DIGI.
 2. Open **DevTools** (`F12`).
@@ -90,6 +163,7 @@ The CLI accepts any of these formats and works out which one it is:
 | `DIGI_UUID` | user uuid (required together with `DIGI_TOKEN`) |
 | `DIGI_COOKIE` | `Cookie` header. Optional in theory, but DIGI usually rejects the token without the cookies |
 | `DIGI_CONFIG_DIR` | a different configuration directory |
+| `DIGI_BROWSER` | Chromium-based browser (path or command) for the sign-in window of `digi auth login` |
 
 ## Status and logout
 

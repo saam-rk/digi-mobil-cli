@@ -274,3 +274,129 @@ def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:
     row = next(t for t in r.stdout.splitlines() if "Tarjeta" in t)  # the alias wraps at 80 columns
     assert row.split()[1] == "5", row
     assert js(run("--json", "usage", "5"))["line"]["alias"] == "Tarjeta viajes"
+
+
+# -- auth login with a browser window (fake window, never a real browser) --------------------------------------
+
+
+def _prompted_json(text: str) -> Any:
+    """CliRunner echoes the answer to the consent prompt on stdout; a terminal does not."""
+    return json.loads(text[text.index("{") :])
+
+
+def _error_line(stderr: str) -> Any:
+    """The consent prompt goes to stderr before the one JSON error line."""
+    return json.loads(stderr[stderr.rindex('{"error"') :])["error"]
+
+
+def _browser_login_setup(monkeypatch, window) -> None:
+    from pathlib import Path as _Path
+
+    from digi_cli import browser
+    from digi_cli.commands import auth
+
+    monkeypatch.setattr(auth, "_interactive", lambda: True)
+    monkeypatch.setattr(browser, "find_browser", lambda: _Path("chrome"))
+    monkeypatch.setattr(browser, "open_window", window.factory)
+
+
+def test_auth_login_browser_window_saves_a_verified_session(fake, monkeypatch) -> None:
+    from conftest import FakeWindow, make_jwt, signed_in_cookies
+
+    token = make_jwt()
+    window = FakeWindow([signed_in_cookies(token)])
+    _browser_login_setup(monkeypatch, window)
+    r = run("--json", "auth", "login", input="y\n")
+    assert r.exit_code == 0, r.stderr
+    data = _prompted_json(r.stdout)
+    assert data["method"] == "browser" and data["verified"] is True and data["logged_in"] is True
+    assert token not in r.stdout and token not in r.stderr
+    assert window.closed.is_set()
+    saved = json.loads(config.session_path().read_text(encoding="utf-8"))
+    assert saved["token"] == token and set(saved["cookies"]) == {"midigi", "sid"}
+    assert fake.paths() == ["/v2/getUserInfo"]
+
+
+def test_auth_login_without_consent_opens_no_window_and_falls_back_to_paste(fake, monkeypatch) -> None:
+    import webbrowser
+
+    from conftest import FakeWindow, make_jwt
+
+    window = FakeWindow()
+    _browser_login_setup(monkeypatch, window)
+    opened: list[str] = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    r = run("--json", "auth", "login", input="n\n" + midigi_cookie(make_jwt()))
+    assert r.exit_code == 0, r.stderr
+    assert _prompted_json(r.stdout)["method"] == "paste"
+    assert not window.opened.is_set()
+    assert opened == []  # declining must not launch the usual browser either
+
+
+def test_windows_edge_warning_precedes_cli_consent(fake, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from conftest import make_jwt
+    from digi_cli import browser
+    from digi_cli.commands import auth
+
+    monkeypatch.setattr(browser, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(browser, "find_browser", lambda: Path("msedge.exe"))
+    monkeypatch.setattr(auth, "_interactive", lambda: True)
+    result = run("--json", "auth", "login", input="n\n" + midigi_cookie(make_jwt()))
+    assert result.exit_code == 0, result.stderr
+    before_prompt, prompt, _ = result.stderr.partition("Open the sign-in window?")
+    assert prompt and "cannot delete" in before_prompt
+    assert _prompted_json(result.stdout)["method"] == "paste"
+
+
+def test_auth_login_failure_keeps_the_previous_session(fake, monkeypatch) -> None:
+    from conftest import FakeWindow, make_jwt, signed_in_cookies
+    from digi_cli import session
+
+    old = make_jwt(sub="old")
+    session.save(session.parse_import(midigi_cookie(old)))
+
+    # The person closes the window: exit 130, nothing saved.
+    _browser_login_setup(monkeypatch, FakeWindow([[]], open_for=1))
+    r = run("--json", "auth", "login", input="y\n")
+    assert r.exit_code == 130
+    assert _error_line(r.stderr)["code"] == "cancelled"
+
+    # DIGI blocks the check: exit 8, nothing saved.
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(429)
+    _browser_login_setup(monkeypatch, FakeWindow([signed_in_cookies(make_jwt(sub="new"))]))
+    r = run("--json", "auth", "login", input="y\n")
+    assert r.exit_code == 8
+    assert _error_line(r.stderr)["code"] == "blocked"
+
+    assert json.loads(config.session_path().read_text(encoding="utf-8"))["token"] == old
+
+
+def test_auth_login_paste_flags_and_pipes_never_open_a_window(fake, monkeypatch) -> None:
+    from conftest import FakeWindow, make_jwt
+
+    window = FakeWindow()
+    _browser_login_setup(monkeypatch, window)
+    for flags in (["--paste", "--no-browser"], ["--no-browser"], ["--no-verify", "--no-browser"]):
+        r = run("--json", "auth", "login", *flags, input=midigi_cookie(make_jwt()))
+        assert r.exit_code == 0, r.stderr
+        assert js(r)["method"] == "paste"
+    assert not window.opened.is_set()
+
+
+def test_auth_login_without_a_browser_falls_back_to_paste(fake, monkeypatch) -> None:
+    from conftest import make_jwt
+    from digi_cli import browser
+    from digi_cli.commands import auth
+
+    monkeypatch.setattr(auth, "_interactive", lambda: True)
+    monkeypatch.setattr(browser, "find_browser", lambda: None)
+    r = run("--json", "auth", "login", "--no-browser", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 0 and js(r)["method"] == "paste"
+    import webbrowser
+
+    monkeypatch.setattr(webbrowser, "open", lambda url: True)
+    r = run("--json", "auth", "login", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 0, r.stderr
+    assert js(r)["method"] == "paste"

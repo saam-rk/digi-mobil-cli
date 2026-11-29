@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
+import tempfile
+import threading
 import time
+import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,7 +16,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from digi_cli import output
+from digi_cli import browser, output
 from digi_cli.commands import common
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -84,10 +87,20 @@ class FakeDigi:
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    # Window tests must never sweep real temporary browser profiles on this computer.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setenv("DIGI_CONFIG_DIR", str(tmp_path / "cfg"))
     for var in ("DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE", "DIGI_OUTPUT", "NO_COLOR"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(common, "MIN_INTERVAL", 0.0)
+    monkeypatch.delenv("DIGI_BROWSER", raising=False)
+
+    def no_real_browser(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("a test tried to start a real browser")
+
+    # Offline guarantee: no test may open the person's browser or start a real one.
+    monkeypatch.setattr(browser, "_spawn", no_real_browser)
+    monkeypatch.setattr(webbrowser, "open", no_real_browser)
     output.configure()
     return tmp_path
 
@@ -105,3 +118,51 @@ def logged_in(monkeypatch: pytest.MonkeyPatch) -> str:
     monkeypatch.setenv("DIGI_TOKEN", token)
     monkeypatch.setenv("DIGI_UUID", UUID)
     return token
+
+
+# -- browser sign-in ------------------------------------------------------------------------------------------
+
+
+def cdp_cookie(name: str, value: str, domain: str = ".digimobil.es", **extra: Any) -> dict[str, Any]:
+    """A cookie as the DevTools protocol reports it (``Storage.getCookies``)."""
+    return {"name": name, "value": value, "domain": domain, "path": "/", "httpOnly": False, **extra}
+
+
+def signed_in_cookies(token: str, uuid: str = UUID) -> list[dict[str, Any]]:
+    return [
+        cdp_cookie("midigi", midigi_cookie(token, uuid)),
+        cdp_cookie("sid", "s3ss10n", domain="midigi-backend-es.digimobil.es", httpOnly=True),
+        cdp_cookie("tracker", "elsewhere", domain=".example.com"),
+    ]
+
+
+class FakeWindow:
+    """Stands in for the throwaway browser window: one cookie list per poll (the last one repeats)."""
+
+    def __init__(self, frames: list[list[dict[str, Any]]] | None = None, *, open_for: int | None = None) -> None:
+        self.frames = frames or [[]]
+        self.open_for = open_for
+        self.polls = 0
+        self.leftover: Path | None = None
+        self.opened = threading.Event()
+        self.closed = threading.Event()
+        self.url: str | None = None
+
+    def factory(self, executable: Path, url: str) -> FakeWindow:
+        self.url = url
+        return self
+
+    def __enter__(self) -> FakeWindow:
+        self.opened.set()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.closed.set()
+
+    def is_open(self) -> bool:
+        return self.open_for is None or self.polls < self.open_for
+
+    def cookies(self) -> list[dict[str, Any]]:
+        frame = self.frames[min(self.polls, len(self.frames) - 1)]
+        self.polls += 1
+        return frame
