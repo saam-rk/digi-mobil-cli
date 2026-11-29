@@ -13,6 +13,7 @@
 - A `LINE` that points to another kind of product fails with exit 2 instead of being queried as the wrong kind;
   a `default_line` of another kind falls back to the first line of the kind. `digi lines --kind` keeps the `#`
   of the full list.
+- Prepaid usage reads the end of the bundle from `estimatedTerminationDate`, since DIGI sends no billing period.
 
 ## 0.1.0 · 2026-11-28
 

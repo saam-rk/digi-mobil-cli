@@ -127,8 +127,8 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
 | `buckets` | [Bucket] | Data allowances. Empty on unlimited plans |
 | `remaining_gb` | number | GB left, adding up **all** buckets (plan + rollover + extra) |
 | `total_gb` | number | Total GB of all buckets |
-| `billing_start` | string \| null | First day of the current billing period |
-| `billing_end` | string \| null | Last day of the current billing period |
+| `billing_start` | string \| null | First day of the current billing period. `null` on prepaid lines |
+| `billing_end` | string \| null | Last day of the current billing period. On prepaid lines, the day the current bundle ends (`estimatedTerminationDate`) |
 | `days_left` | int \| null | Days until `billing_end` (0 on the last day) |
 | `balance_eur` | number \| null | Balance (prepaid) |
 | `is_blocked` | bool \| null | The line is blocked |

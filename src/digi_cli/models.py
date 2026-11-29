@@ -402,7 +402,8 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     unlimited = (frontend or "") in UNLIMITED_FRONTEND_IDS
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
-    end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    # Prepaid lines send no billing period: the current bundle ends on estimatedTerminationDate.
+    end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end", "estimatedTerminationDate"))
     today = today or date.today()
     days_left = (end - today).days if end else None
     if days_left is not None:

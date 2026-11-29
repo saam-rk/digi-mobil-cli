@@ -48,7 +48,9 @@ run `digi home` just to answer one thing.
   never "you have 0 GB left".
 - `remaining_gb` adds up every bucket. Say how it splits: `product` is the monthly plan, `accumulated` is
   rollover from previous months, `extra` is bought bundles.
-- Data renews after `billing_end`; `days_left` is how many days remain.
+- Data renews after `billing_end`; `days_left` is how many days remain. On prepaid lines (`line.is_prepaid`)
+  `billing_end` is the day the current bundle ends: it only renews if there is enough balance or a top-up, so
+  mention `balance_eur` and say "ends", not "renews".
 - Name the line you answered about (`alias` or `msisdn`). Without `LINE`, `digi usage` uses the configured
   default line or the first mobile line. If the account has several mobile lines and the user did not say which,
   run `digi usage --all -j` and answer for each one, or ask.
