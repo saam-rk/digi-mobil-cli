@@ -9,6 +9,7 @@ import re
 import string
 from typing import Any
 
+import httpx
 import pytest
 from rich.console import Console
 from textual.pilot import Pilot
@@ -282,6 +283,56 @@ def test_settings_changes_the_language_live_without_asking_digi(fake, logged_in)
     run_app(scenario)
 
 
+def test_settings_language_change_does_not_retry_a_failed_request(fake, logged_in) -> None:
+    async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
+        fake.overrides["/v2/getUserContracts"] = lambda _: httpx.Response(404)
+        assert digi.service.clear_cache()
+        await pilot.press("0")
+        await settle(digi, pilot)
+        settings = digi.sections["settings"]
+        assert "Your lines could not be loaded" in plain(settings.body.content)
+        calls = len(fake.calls)
+
+        settings.query_one("#setting-language", Select).value = "es"
+        await settle(digi, pilot)
+        assert "No se han podido cargar tus líneas" in plain(digi.sections["settings"].body.content)
+        assert len(fake.calls) == calls
+
+    run_app(scenario)
+
+
+def test_environment_overrides_a_language_change_on_sign_in(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DIGI_LANG", "en")
+
+    async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+l")
+        await settle(digi, pilot)
+        assert config.get_setting("language") == "es"
+        assert i18n.language() == "en"
+        assert str(digi.screen.query_one("#import", Button).label) == "Import session"
+        monkeypatch.delenv("DIGI_LANG")
+        assert i18n.resolve() == "es"
+
+    run_app(scenario)
+    assert fake.calls == []
+
+
+def test_sign_in_language_change_handles_an_unwritable_settings_file(fake, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(_settings: dict[str, Any]) -> None:
+        raise PermissionError("read-only directory")
+
+    monkeypatch.setattr(config, "save_settings", fail)
+
+    async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("ctrl+l")
+        await settle(digi, pilot)
+        assert config.get_setting("language") is None and i18n.language() == "en"
+        assert str(digi.screen.query_one("#import", Button).label) == "Import session"
+
+    run_app(scenario)
+    assert fake.calls == []
+
+
 def test_settings_saves_the_default_line_for_the_cli_too(fake, logged_in) -> None:
     async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
         await pilot.press("0")
@@ -296,6 +347,23 @@ def test_settings_saves_the_default_line_for_the_cli_too(fake, logged_in) -> Non
         select.value = "__auto__"
         await settle(digi, pilot)
         assert config.get_setting("default_line") is None
+
+    run_app(scenario)
+
+
+def test_cancel_sign_in_after_language_change_restores_the_open_section(fake, logged_in) -> None:
+    async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
+        calls = len(fake.calls)
+        digi.action_login()
+        await settle(digi, pilot)
+        assert isinstance(digi.screen, LoginScreen)
+        await pilot.press("ctrl+l")
+        await settle(digi, pilot)
+        await pilot.press("escape")
+        await settle(digi, pilot)
+        assert digi.screen is digi.default_screen
+        assert "Hola, Ana" in plain(digi.sections["home"].query_one(".section-title", Static).content)
+        assert len(fake.calls) == calls
 
     run_app(scenario)
 

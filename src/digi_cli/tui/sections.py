@@ -1212,6 +1212,7 @@ class SettingsSection(Section):
         # What each select shows because this section put it there: a Changed event with that value (Textual
         # sends one when a select is mounted or filled) is not the person choosing anything.
         self._shown: dict[str, str] = {}
+        self._settings_error: str | None = None
 
     def compose_content(self) -> Iterable[Widget]:
         with VerticalScroll(classes="section-scroll"):
@@ -1246,9 +1247,10 @@ class SettingsSection(Section):
             self._show_settings(None)  # the saved values at once, before (or without) DIGI
         if not self.stale:
             return
-        if self.service.blocked is not None:
+        blocked = self.service.blocked
+        if blocked is not None:
             # DIGI asked to wait: the language still works, the lists of lines can wait.
-            self._show_settings(None, self.service.blocked.message)
+            self._failed(blocked)
             return
         self.reload()
 
@@ -1257,15 +1259,28 @@ class SettingsSection(Section):
 
     def show(self, contracts: list[Contract]) -> None:
         self.updated_at = None  # settings are not DIGI data: no "updated at" in the title
+        self._settings_error = None
         self._show_settings(contracts)
 
     def _failed(self, exc: DigiError) -> None:
         # Settings must keep working without DIGI: no error card and no sign-in screen from here.
         self.loading = False
         self.stale = True
-        self._show_settings(None, exc.message)
+        self.data = None
+        self._settings_error = exc.message
+        self._show_settings(None)
 
-    def _show_settings(self, contracts: list[Contract] | None, error: str | None = None) -> None:
+    def redraw_from(self, previous: SettingsSection) -> None:
+        """Restore the previous result without retrying a request just to translate the UI."""
+        self.data = previous.data
+        self.stale = previous.stale or previous.loading
+        self._settings_error = previous._settings_error
+        self._show_settings(self.data, show_loading=False)
+
+    def reset_language_picker(self) -> None:
+        self._set_select("setting-language", [(n, c) for c, n in i18n.LANGUAGES.items()], i18n.language())
+
+    def _show_settings(self, contracts: list[Contract] | None, *, show_loading: bool = True) -> None:
         settings = config.load_settings()
         lines = common.all_lines(contracts) if contracts else []
 
@@ -1279,13 +1294,13 @@ class SettingsSection(Section):
         )
         self._set_select("setting-line", line_opts, line_value)
         self._set_select("setting-contract", contract_opts, contract_value)
-        self._set_select("setting-language", [(n, c) for c, n in i18n.LANGUAGES.items()], i18n.language())
+        self.reset_language_picker()
 
         note = Text(
             tr("The app and the digi commands speak this language. JSON output is always in English."), style="muted"
         )
         env = os.environ.get(i18n.ENV_VAR)
-        if env:
+        if i18n.normalize(env):
             note.append(
                 "\n"
                 + tr(
@@ -1296,9 +1311,11 @@ class SettingsSection(Section):
         self.query_one("#language-note", Static).update(note)
 
         body = Text()
-        if error:
-            body.append(tr("Your lines could not be loaded: {error}", error=error) + "\n\n", style="warn")
-        elif contracts is None:
+        if self._settings_error:
+            body.append(
+                tr("Your lines could not be loaded: {error}", error=tr(self._settings_error)) + "\n\n", style="warn"
+            )
+        elif contracts is None and show_loading:
             body.append(tr("Loading your lines and contracts…") + "\n\n", style="muted")
         body.append(tr("Saved on this computer, in {folder}", folder=config.config_dir()), style="muted")
         body.append("\n" + tr("Also from the terminal: digi config set language es"), style="muted")
@@ -1357,6 +1374,7 @@ class SettingsSection(Section):
         self.loading = False
         self._select_options.clear()
         self._shown.clear()
+        self._settings_error = None
 
     def on_select_changed(self, event: Select.Changed) -> None:
         select_id = event.select.id or ""
@@ -1365,21 +1383,26 @@ class SettingsSection(Section):
         value = str(event.value)
         if value == self._shown[select_id]:
             return
-        self._shown[select_id] = value
-        if event.select.id == "setting-language":
+        if select_id == "setting-language":
             if value != i18n.language():
                 # Not from this handler: the change rebuilds every section, this one included.
                 self.app.call_later(self.digi_app.change_language, value)
             return
-        key = {"setting-line": "default_line", "setting-contract": "default_contract"}.get(event.select.id or "")
+        key = {"setting-line": "default_line", "setting-contract": "default_contract"}.get(select_id)
         if key is None:
             return
-        settings = config.load_settings()
-        if value == AUTO:
-            settings.pop(key, None)
-        else:
-            settings[key] = value
-        config.save_settings(settings)
+        try:
+            settings = config.load_settings()
+            if value == AUTO:
+                settings.pop(key, None)
+            else:
+                settings[key] = value
+            config.save_settings(settings)
+        except OSError as exc:
+            self._set_select(select_id, self._select_options[select_id], self._shown[select_id])
+            self.app.notify(tr("File operation failed: {error}", error=exc), severity="error")
+            return
+        self._shown[select_id] = value
         for section in self.digi_app.sections.values():
             if section is not self:
                 section.stale = True  # drawn again from the cache when opened, with the new default

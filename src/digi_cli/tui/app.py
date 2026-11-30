@@ -21,7 +21,7 @@ from digi_cli.models import Line
 from digi_cli.theme import BANNER, GRAD_BRAND, GRAD_HERO, PALETTE, THEME, gradient_text
 from digi_cli.tui.lang import localize_bindings
 from digi_cli.tui.screens import ConfirmScreen, HelpScreen, LoginScreen
-from digi_cli.tui.sections import SECTIONS, FiberSection, LineSection, Section, nav_key
+from digi_cli.tui.sections import SECTIONS, FiberSection, LineSection, Section, SettingsSection, nav_key
 from digi_cli.tui.service import DigiService
 
 DIGI_THEME = Theme(
@@ -233,7 +233,14 @@ class DigiApp(App[None]):
     def action_login(self) -> None:
         if isinstance(self.screen, LoginScreen):
             return
-        self.push_screen(LoginScreen(can_go_back=True))
+        previous = self.sections[self.current]
+
+        def cancelled(_: None) -> None:
+            # A language switch rebuilt the shell underneath the sign-in screen.
+            if self._main_on_top() and self.sections[self.current] is not previous:
+                self.show_section(self.current, focus=True)
+
+        self.push_screen(LoginScreen(can_go_back=True), cancelled)
 
     def action_logout(self) -> None:
         try:
@@ -288,20 +295,44 @@ class DigiApp(App[None]):
         asks DIGI again.
         """
         code = i18n.normalize(code) or i18n.DEFAULT
-        settings = config.load_settings()
-        settings["language"] = code
-        config.save_settings(settings)
-        i18n.set_language(code)
+        current = self.sections[self.current]
+        previous_language = i18n.language()
+        try:
+            settings = config.load_settings()
+            settings["language"] = code
+            config.save_settings(settings)
+        except OSError as exc:
+            if isinstance(current, SettingsSection):
+                current.reset_language_picker()
+            self.notify(tr("File operation failed: {error}", error=exc), severity="error")
+            return
+        if i18n.set_language(None) == previous_language:
+            if isinstance(current, SettingsSection):
+                current.reset_language_picker()
+            if code != previous_language:
+                self.notify(
+                    tr(
+                        "{var}={value} is set in your environment: it wins over this setting.",
+                        var=i18n.ENV_VAR,
+                        value=previous_language,
+                    ),
+                    severity="warning",
+                )
+            return
         localize_bindings(self)
         await self.query_one(Shell).recompose()
         self._update_who()
+        new = self.sections[self.current]
+        if isinstance(current, SettingsSection) and isinstance(new, SettingsSection):
+            new.redraw_from(current)
         for screen in self.screen_stack[1:]:
             relabel = getattr(screen, "relabel", None)
             if relabel is not None:
                 await relabel()
         self.refresh_bindings()
         if self._main_on_top():
-            self.show_section(self.current, focus=True)
+            self.query_one("#nav", OptionList).highlighted = [s.KEY for s in SECTIONS].index(self.current)
+            new.focus_primary()
 
     # -- session events ------------------------------------------------------------------
     def _forget_everything(self) -> None:
