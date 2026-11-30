@@ -57,6 +57,17 @@ def fmt_num(x: float | None, decimals: int = 2) -> str:
     return f"{x:,.{decimals}f}".rstrip("0").rstrip(".")
 
 
+def fmt_time_left(minutes: float) -> str:
+    """Time until the session ends: minutes for DIGI's 15-minute sessions, hours or days for longer ones."""
+    if minutes < 1:
+        return "less than a minute"
+    if round(minutes) < 60:
+        return f"{round(minutes)} min"
+    value, unit = (minutes / 60, "hour") if minutes < 1440 else (minutes / 1440, "day")
+    n = fmt_num(value, 1)
+    return f"{n} {unit}" if n == "1" else f"{n} {unit}s"
+
+
 def fmt_gb(x: float | None) -> str:
     if x is None:
         return "—"
@@ -698,16 +709,16 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         console.print(card(body, "Session"))
         return
     # Offline unless `--check`: without it this only reads the saved session, so it does not claim DIGI accepts it.
-    days = d.get("expires_in_days")
+    minutes = d.get("expires_in_minutes")
     verified = d.get("verified") is True
     origin = "session from DIGI_TOKEN" if env else "saved session"
     checked = (" · DIGI accepts it", "ok") if verified else (" · not checked with DIGI", "muted")
     status = Text.assemble(("● ", "ok"), (origin, "ok"), checked)
-    if days is None:
+    if minutes is None:
         expires = Text("unknown (DIGI's token does not say)", style="muted")
     else:
         stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
-        expires = Text.assemble(bar(min(max(days / 24, 0), 1), stops, 20), f"  {fmt_num(days, 1)} days")
+        expires = Text.assemble(bar(min(max(minutes / 1440 / 24, 0), 1), stops, 20), f"  {fmt_time_left(minutes)}")
     rows = [
         ("Status", status),
         ("Expires", expires),

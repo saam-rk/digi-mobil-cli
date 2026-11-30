@@ -14,7 +14,7 @@ from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
 from digi_cli.redact import REDACTED, redact
-from digi_cli.ui import render_banner, render_config, render_doctor, render_theme
+from digi_cli.ui import fmt_time_left, render_banner, render_config, render_doctor, render_theme
 
 config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
 
@@ -81,12 +81,13 @@ def doctor() -> None:
         if sess.is_expired:
             add("Session", "fail", "expired · digi auth login")
         else:
-            days = info.get("expires_in_days")
-            if days is None:
-                # Real Mi DIGI tokens are opaque: only the Connection check below can tell whether DIGI accepts it.
+            minutes = info.get("expires_in_minutes")
+            if minutes is None:
+                # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
                 add("Session", "ok", f"saved, expiry unknown ({info['source']})")
             else:
-                add("Session", "ok" if days > 2 else "warn", f"expires in {days} days ({info['source']})")
+                status = "ok" if minutes > 2 * 1440 else "warn"
+                add("Session", status, f"expires in {fmt_time_left(minutes)} ({info['source']})")
         private = session.file_is_private(config.session_path())
         if private is False:
             add("session.json permissions", "warn", "readable by other users · chmod 600")

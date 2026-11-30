@@ -137,7 +137,10 @@ class DigiApp(App[None]):
             t.append("● ", style="ok")
             t.append("session saved", style="muted")  # not "active": nothing here asks DIGI
             days = info.get("expires_in_days")
-            if days is not None:
+            if days is not None and sess.expires and days < 1:
+                # Drawn once, not ticking: a clock time stays true where "in 14 min" would not.
+                t.append(f"\n  expires at {sess.expires.astimezone():%H:%M}", style="muted")
+            elif days is not None:
                 t.append(f"\n  expires in {days:g} days", style="muted")
         t.append("\nunofficial, read-only", style="muted")
         self.query_one("#who", Static).update(t)

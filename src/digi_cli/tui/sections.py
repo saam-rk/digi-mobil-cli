@@ -43,8 +43,8 @@ from digi_cli.ui import (
     fmt_date,
     fmt_eur,
     fmt_gb,
-    fmt_num,
     fmt_phone,
+    fmt_time_left,
     invoice_status,
     kv_grid,
     line_badges,
@@ -1104,13 +1104,13 @@ class AccountSection(Section):
 
         s = d["session"]
         if s:
-            days = s.get("expires_in_days")
-            if days is None:
+            minutes = s.get("expires_in_minutes")
+            if minutes is None:
                 expires: Any = Text("unknown (DIGI's token does not say)", style="muted")
             else:
-                frac = min(max(days / 24, 0), 1)
+                frac = min(max(minutes / 1440 / 24, 0), 1)
                 expires = Text.assemble(
-                    bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_num(days, 1)} days"
+                    bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_time_left(minutes)}"
                 )
             if not s.get("logged_in"):
                 state = Text("● expired", style="err")
