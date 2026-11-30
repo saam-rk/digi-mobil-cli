@@ -513,3 +513,29 @@ def test_a_saved_default_contract_that_cannot_bill_falls_back_with_a_note(fake, 
     config.save_settings({"default_contract": "C-500001"})
     r = run("--pretty", "--plain", "invoices", "list")
     assert r.exit_code == 0 and "default_contract" not in r.stderr
+
+
+# -- the session is "saved", not "active": nothing offline asks DIGI ------------------------------------------
+
+
+def test_an_opaque_token_is_reported_as_saved_and_unchecked(fake, monkeypatch) -> None:
+    from digi_cli import session
+
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    session.save(session.parse_import(f"midigi={midigi_cookie('0db9' + 'a' * 36)}; sid=abc"))
+    checks = js(run("--json", "doctor"))
+    row = next(c for c in checks if c["name"] == "Session")
+    assert row["status"] == "ok" and "expiry unknown" in row["detail"] and "None" not in row["detail"]
+    r = run("--pretty", "--plain", "auth", "status")
+    assert r.exit_code == 0
+    assert "saved session · not checked with DIGI" in r.stdout and "active" not in r.stdout
+    assert "unknown (DIGI's token does not say)" in r.stdout and "digi doctor" in r.stdout
+
+
+def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "warn" and "expires in 0.0 days" in row["detail"]

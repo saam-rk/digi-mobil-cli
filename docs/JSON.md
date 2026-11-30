@@ -280,7 +280,7 @@ A successful offline check does not prove DIGI will accept the token or cookies.
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `logged_in` | bool | There is a session and it has not expired |
+| `logged_in` | bool | There is a session and it is not known to have expired. Not checked with DIGI: `digi doctor` does that (its `Connection` check) |
 | `source` | string | `file` (saved by `auth login`) or `env` (`DIGI_TOKEN`) |
 | `uuid` | string | Masked user uuid |
 | `token` | string \| null | Masked token |

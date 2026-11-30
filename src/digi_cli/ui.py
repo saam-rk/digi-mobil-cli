@@ -657,17 +657,24 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         )
         console.print(card(body, "Session"))
         return
+    # Offline: this only reads the saved session. Whether DIGI still accepts it is for `digi doctor` to say.
     days = d.get("expires_in_days")
-    frac = min(max((days or 0) / 24, 0), 1)
-    stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+    origin = "saved session" if d.get("source") == "file" else "session from DIGI_TOKEN"
+    status = Text.assemble(("● ", "ok"), (origin, "ok"), (" · not checked with DIGI", "muted"))
+    if days is None:
+        expires = Text("unknown (DIGI's token does not say)", style="muted")
+    else:
+        stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+        expires = Text.assemble(bar(min(max(days / 24, 0), 1), stops, 20), f"  {fmt_num(days, 1)} days")
     rows = [
-        ("Status", Text("● session active", style="ok")),
-        ("Expires", Text.assemble(bar(frac, stops, 20), f"  {fmt_num(days, 1)} days", style="")),
+        ("Status", status),
+        ("Expires", expires),
         ("Source", d.get("source")),
         ("uuid", d.get("uuid")),
         ("Token", d.get("token")),
         ("Cookies", ", ".join(d.get("cookies") or []) or None),
         ("Imported", d.get("imported_at")),
+        ("Check", Text.assemble(("digi doctor", "digi.accent"), (" asks DIGI whether it still works", "muted"))),
     ]
     console.print(card(kv_grid(rows), "Mi DIGI session", "the token is never shown in full"))
 

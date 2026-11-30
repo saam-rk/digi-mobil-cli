@@ -135,7 +135,7 @@ class DigiApp(App[None]):
         else:
             info = sess.public_dict()
             t.append("● ", style="ok")
-            t.append("session active", style="muted")
+            t.append("session saved", style="muted")  # not "active": nothing here asks DIGI
             days = info.get("expires_in_days")
             if days is not None:
                 t.append(f"\n  expires in {days:g} days", style="muted")

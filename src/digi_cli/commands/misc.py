@@ -82,7 +82,11 @@ def doctor() -> None:
             add("Session", "fail", "expired · digi auth login")
         else:
             days = info.get("expires_in_days")
-            add("Session", "ok" if (days or 99) > 2 else "warn", f"expires in {days} days ({info['source']})")
+            if days is None:
+                # Real Mi DIGI tokens are opaque: only the Connection check below can tell whether DIGI accepts it.
+                add("Session", "ok", f"expiry unknown, DIGI's token does not say ({info['source']})")
+            else:
+                add("Session", "ok" if days > 2 else "warn", f"expires in {days} days ({info['source']})")
         private = session.file_is_private(config.session_path())
         if private is False:
             add("session.json permissions", "warn", "readable by other users · chmod 600")

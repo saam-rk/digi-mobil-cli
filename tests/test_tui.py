@@ -318,6 +318,14 @@ def test_a_saved_default_line_that_is_gone_is_flagged_in_lines(fake, logged_in) 
     run_app(scenario)
 
 
+def test_the_sidebar_says_the_session_is_saved_not_active(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        who = plain(app.query_one("#who", Static).content)
+        assert "session saved" in who and "active" not in who
+
+    run_app(scenario)
+
+
 def test_leaving_while_puk_is_loading_does_not_reveal_it(fake, logged_in) -> None:
     entered, release = threading.Event(), threading.Event()
 
