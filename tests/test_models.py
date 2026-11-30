@@ -305,6 +305,11 @@ def test_real_prepaid_services_and_118_envelope() -> None:
     }
 
 
+def test_service_status_envelope_keeps_its_cost_labels() -> None:
+    svcs = parse_services(("services", {"success": True, "status": {"LOW": True}}))
+    assert [(s.key, s.label, s.active) for s in svcs] == [("serviceslow", "services: low cost (under €0.50/min)", True)]
+
+
 def test_unknown_118_level_keeps_its_name() -> None:
     svcs = parse_services(("callsto118", {"success": True, "status": {"PREMIUM": False}}))
     assert [(s.key, s.label, s.active) for s in svcs] == [("callsto118premium", "Calls to 118xx: premium", False)]

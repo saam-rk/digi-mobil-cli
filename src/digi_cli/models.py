@@ -782,8 +782,11 @@ def parse_services(*sources: tuple[str, Any]) -> list[Service]:
                 if b is None or key in seen:
                     continue
                 seen.add(key)
-                known = _118_LEVEL_LABELS.get(name) if prefix == "callsto118" else None
-                out.append(Service(key, known or f"{base}: {name}", b, v))
+                label = _118_LEVEL_LABELS.get(name)
+                if label is not None and prefix != "callsto118":
+                    # Other envelopes retain their own prefix and the existing cost label.
+                    label = f"{base}: {label.partition(': ')[2]}"
+                out.append(Service(key, label or f"{base}: {name}", b, v))
             continue
         for k, v in data.items():
             if k.lower() in _ENVELOPE_KEYS:
