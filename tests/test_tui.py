@@ -349,6 +349,18 @@ def test_the_sidebar_says_the_session_is_saved_not_active(fake, logged_in) -> No
     run_app(scenario)
 
 
+def test_account_calls_the_session_active_only_when_digi_answered(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "9")
+        assert "● active" in body(app, "account")
+        fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+        await press(app, pilot, "r")
+        text = body(app, "account")
+        assert "● saved · not confirmed by DIGI" in text and "active" not in text
+
+    run_app(scenario)
+
+
 def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
     fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
 

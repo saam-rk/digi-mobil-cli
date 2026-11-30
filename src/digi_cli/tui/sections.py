@@ -1112,8 +1112,14 @@ class AccountSection(Section):
                 expires = Text.assemble(
                     bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_num(days, 1)} days"
                 )
+            if not s.get("logged_in"):
+                state = Text("● expired", style="err")
+            elif acc is not None:  # DIGI answered with this session
+                state = Text("● active", style="ok")
+            else:  # DIGI could not be asked: say no more than what is saved
+                state = Text.assemble(("● saved", "ok"), (" · not confirmed by DIGI", "muted"))
             srows: list[tuple[str, Any]] = [
-                ("Status", Text("● active", style="ok") if s.get("logged_in") else Text("● expired", style="err")),
+                ("Status", state),
                 ("Expires", expires),
                 ("Source", "DIGI_TOKEN environment variable" if d["source"] == "env" else "saved on this computer"),
                 ("Token", s.get("token")),
