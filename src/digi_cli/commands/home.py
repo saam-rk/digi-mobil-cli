@@ -7,7 +7,7 @@ from typing import Any
 import typer
 
 from digi_cli import output
-from digi_cli.commands.common import all_lines, client, fetch_contracts, guard
+from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, not_postpaid
 from digi_cli.errors import DigiError
 from digi_cli.models import parse_account, parse_invoice, parse_usage
 from digi_cli.ui import render_home
@@ -51,6 +51,8 @@ def home(
             except DigiError as exc:
                 if exc.exit_code in (3, 8):
                     raise
+                if not not_postpaid(exc):
+                    data["warnings"].append(f"latest invoice of {ct.title}: {exc.message}")
         data["invoices"] = bills
 
     if output.STATE.json:

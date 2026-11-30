@@ -326,6 +326,15 @@ def test_the_sidebar_says_the_session_is_saved_not_active(fake, logged_in) -> No
     run_app(scenario)
 
 
+def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "Latest invoice of Casa:" in body(app, "home")
+
+    run_app(scenario)
+
+
 def test_leaving_while_puk_is_loading_does_not_reveal_it(fake, logged_in) -> None:
     entered, release = threading.Event(), threading.Event()
 

@@ -549,3 +549,12 @@ def test_the_latest_invoice_card_suggests_a_command_that_works(fake, logged_in, 
     r = run("--json", "invoices", "download", "-c", "500001")
     assert r.exit_code == 0, r.stderr
     assert js(r)["invoice"]["id"] == js(run("--json", "invoices", "last"))["invoice"]["id"]
+
+
+def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+    d = js(run("--json", "home"))
+    assert d["last_invoices"] == [] and any(w.startswith("latest invoice of Casa:") for w in d["warnings"])
+    # A contract of unknown type that turns out to be prepaid is not a failure.
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(400, json={"_error": {"message": 2037}})
+    assert js(run("--json", "home"))["warnings"] == []
