@@ -2,6 +2,12 @@
 
 ## Unreleased (experiment)
 
+- `digi invoices list --format csv` prints the invoices as CSV (header row, comma, UTF-8, `
+` line endings, ISO
+  dates, amounts as plain numbers such as `38.50`). Columns: `contract_id`, `id`, `date`, `amount_eur`, `status`,
+  `status_label`, `has_pdf`. It wins over `--json`/`--pretty`; errors are unchanged. Checked only with the
+  synthetic fixtures: the real account tried so far is prepaid and has no invoices.
+
 - `digi usage` breaks usage down by national and roaming data, calls and SMS (`allowances`), with what is left of
   each or `Unlimited`. National and roaming data come from DIGI's gauge (the same figures as the buckets); calls, SMS
   and low-speed data bundle by bundle, for every bundle that has not ended (two top-ups in a month leave two running).
@@ -16,7 +22,7 @@
 
 - Checked by hand on a real prepaid account: `me`, `contracts`, `lines`, `notifications`, `services`, `puk` and
   `doctor` (exit 0). `fiber` was tried on an account without fiber; the CLI reports `not_found` (exit 4) when
-  there is no fiber line. Still unchecked: postpaid invoices, `fiber` with fiber, sign-in on macOS and Linux,
+  there is no fiber line. Still unchecked: postpaid invoices (also as CSV), `fiber` with fiber, sign-in on macOS and Linux,
   and the whole flow over SSH.
 
 - Errors outside DIGI keep the JSON error contract: a file that cannot be written or an unexpected bug gives an

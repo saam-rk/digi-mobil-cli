@@ -10,7 +10,8 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 - Adjust the normalizers with anonymized real responses (risk T8).
 - ~~Usage breakdown (`DATA`/`CALLS`/`SMS`, `NATIONAL`/`ROAMING`).~~ Done: `allowances` in `digi usage`.
 - `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min).
-- `--format csv` output for invoices.
+- ~~`--format csv` output for invoices.~~ Done: `digi invoices list --format csv` (not yet checked with a real
+  postpaid account).
 
 ## 0.3: writes with safeguards (to be decided)
 

@@ -127,6 +127,72 @@ def test_invoices_explicit_prepaid_contract_is_rejected(fake, logged_in) -> None
     assert "/v2/contract/500002/invoices" not in fake.paths()
 
 
+CSV_HEADER = "contract_id,id,date,amount_eur,status,status_label,has_pdf"
+
+
+def csv_rows(result) -> list[dict[str, str]]:
+    import csv
+    import io
+
+    return list(csv.DictReader(io.StringIO(result.stdout_bytes.decode("utf-8"))))
+
+
+def test_invoices_csv(fake, logged_in) -> None:
+    r = run("invoices", "list", "--format", "csv")
+    assert r.exit_code == 0, r.stderr
+    raw = r.stdout_bytes
+    # Bytes, not r.stdout: one "\n" per row on every system, never "\r\n" (or "\r\r\n" on Windows).
+    assert b"\r" not in raw and raw.startswith((CSV_HEADER + "\n").encode())
+    rows = csv_rows(r)
+    assert len(rows) == 6
+    assert rows[0] == {
+        "contract_id": "500001",
+        "id": "F26-0011",
+        "date": "2026-11-01",
+        "amount_eur": "38.50",
+        "status": "unpaid",
+        "status_label": "Pending",
+        "has_pdf": "true",
+    }
+    assert next(row for row in rows if row["id"] == "F26-0008")["has_pdf"] == "false"  # url: null
+    assert [row["amount_eur"] for row in rows] == ["38.50", "37.00", "41.20", "35.00", "35.00", "44.90"]
+
+
+def test_invoices_csv_respects_filters_and_beats_json_and_pretty(fake, logged_in) -> None:
+    assert [row["id"] for row in csv_rows(run("invoices", "list", "--format", "csv", "-n", "2"))] == [
+        "F26-0011",
+        "F26-0010",
+    ]
+    assert [row["id"] for row in csv_rows(run("invoices", "list", "--format", "CSV", "--status", "unpaid"))] == [
+        "F26-0011"
+    ]
+    for flag in ("--json", "--pretty", "--raw"):
+        r = run(flag, "invoices", "list", "--format", "csv")
+        assert r.exit_code == 0, (flag, r.stderr)
+        assert r.stdout_bytes.startswith((CSV_HEADER + "\n").encode()) and len(csv_rows(r)) == 6
+
+
+def test_invoices_csv_with_no_invoices_is_only_the_header(fake, logged_in) -> None:
+    r = run("invoices", "list", "--format", "csv", "--status", "nextPayment")
+    assert r.exit_code == 0, r.stderr
+    assert r.stdout_bytes == (CSV_HEADER + "\n").encode()
+
+
+def test_invoices_csv_errors_keep_the_contract(fake, logged_in) -> None:
+    r = run("invoices", "list", "--format", "xlsx")
+    assert r.exit_code == 2 and not r.stdout_bytes
+    assert "Unknown format" in json.loads(r.stderr)["error"]["message"]
+    assert not fake.paths()  # a typo never reaches DIGI
+
+    # A prepaid-only account (the only real account tried so far): exit 4, nothing on stdout.
+    body = load("contracts.json")
+    body["data"]["getUserContracts"] = [c for c in body["data"]["getUserContracts"] if c["id"] == "500002"]
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=body)
+    r = run("invoices", "list", "--format", "csv")
+    assert r.exit_code == 4 and not r.stdout_bytes
+    assert "Prepaid contracts have no invoices" in json.loads(r.stderr)["error"]["message"]
+
+
 def test_invoices(fake, logged_in, tmp_path: Path) -> None:
     r = run("--json", "invoices", "list", "-n", "3")
     assert r.exit_code == 0, r.stderr

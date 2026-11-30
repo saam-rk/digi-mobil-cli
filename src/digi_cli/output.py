@@ -1,12 +1,14 @@
-"""Output mode: JSON for machines or Rich for people. Errors always go to stderr."""
+"""Output mode: JSON for machines or Rich for people (CSV where a command offers it). Errors always go to stderr."""
 
 from __future__ import annotations
 
 import contextlib
+import csv
+import io
 import json
 import os
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, is_dataclass
 from datetime import date, datetime
 from typing import Any
@@ -108,6 +110,23 @@ def print_json(data: Any) -> None:
     sys.stdout.write(json.dumps(to_jsonable(data, STATE.raw), ensure_ascii=False, indent=2, default=str))
     sys.stdout.write("\n")
     sys.stdout.flush()
+
+
+def print_csv(header: Sequence[str], rows: Iterable[Sequence[Any]]) -> None:
+    """CSV on stdout: comma-separated, a header row, UTF-8 and ``\\n`` line endings on every system."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    sys.stdout.flush()
+    binary = getattr(sys.stdout, "buffer", None)
+    if binary is None:  # a text-only stream: nothing to translate the line endings
+        sys.stdout.write(buf.getvalue())
+        sys.stdout.flush()
+        return
+    # Bytes, so Windows' text mode does not turn "\n" into "\r\n".
+    binary.write(buf.getvalue().encode("utf-8"))
+    binary.flush()
 
 
 def emit(data: Any, render: Callable[[Console, Any], None] | None = None) -> None:

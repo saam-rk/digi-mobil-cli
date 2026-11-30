@@ -54,7 +54,7 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 | Command | What it does |
 |---------|--------------|
 | `digi usage [LINE] [--all]` | Plan GB, rollover and extra, period, days left, out-of-plan spending and balance, and the breakdown by national and roaming data, calls and SMS |
-| `digi invoices list [-c CONTRACT] [-n N] [--status paid\|unpaid]` | History with trend (sparkline) |
+| `digi invoices list [-c CONTRACT] [-n N] [--status paid\|unpaid] [--format csv]` | History with trend (sparkline), or CSV |
 | `digi invoices last [-c CONTRACT]` | Latest invoice |
 | `digi invoices next [-c CONTRACT]` | Estimated invoice |
 | `digi invoices download [INVOICE] [-c C] [-o DIR] [--details] [--overwrite]` | Downloads the PDF (the latest invoice by default) |
@@ -62,6 +62,32 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 
 Prepaid contracts have no invoices: `digi invoices …` only works with postpaid contracts. On a prepaid-only
 account it exits with code 4 and points to `digi recharges`.
+
+### Invoices as CSV
+
+`digi invoices list --format csv` prints the same invoices (after `-n` and `--status`) as CSV, for a spreadsheet
+or a script. It is an option of this command only, not a global one: it wins over `--json`, `--pretty` and
+`DIGI_OUTPUT`, and `--raw` does not apply to it. Errors keep the usual contract (stdout empty, JSON on stderr when
+it is not a terminal, same exit codes).
+
+- Comma-separated, with a header row, UTF-8 and `
+` line endings on every system (also on Windows).
+- Fields are quoted only when needed (standard CSV, Python's `csv` module).
+- Columns, in this fixed order (new ones would only be added at the end):
+
+| Column | Value |
+|--------|-------|
+| `contract_id` | ID of the contract queried |
+| `id` | Invoice ID (valid as `INVOICE` in `invoices download`) |
+| `date` | Issue date, ISO `YYYY-MM-DD` |
+| `amount_eur` | Total in euros as a plain number with a dot and two decimals (`38.50`), no `€` sign |
+| `status` | Raw DIGI status: `paid`, `unpaid`, `partiallyPayed`… |
+| `status_label` | `Paid`, `Pending`, `Partially paid`, `Upcoming` (or the raw status) |
+| `has_pdf` | `true` or `false` |
+
+A value DIGI did not send is an empty field. With no invoices, only the header is printed.
+
+Not yet checked with a real postpaid account: it reuses the same normalized invoice as `--json`.
 
 ## Line
 
@@ -96,6 +122,9 @@ digi invoices download -o ~/Invoices/DIGI --details
 
 # Pending invoices across all contracts
 digi invoices list --status unpaid
+
+# Invoice history for a spreadsheet
+digi invoices list --format csv > digi-invoices.csv
 
 # Default line
 digi config set default_line 612345678
