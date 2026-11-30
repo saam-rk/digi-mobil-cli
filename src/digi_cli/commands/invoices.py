@@ -30,7 +30,7 @@ def list_(
     ),
 ) -> None:
     """Invoice history of the contract."""
-    fmt = (fmt or "auto").strip().lower()
+    fmt = fmt.strip().lower()
     if fmt not in FORMATS:
         raise UsageError(f"Unknown format «{fmt}».", hint="Use --format csv, or leave it out (JSON is --json).")
     with client() as c, output.working():
@@ -57,7 +57,7 @@ def _csv_row(contract_id: str | None, inv: Invoice) -> list[str]:
         inv.date or "",
         amount,
         inv.status or "",
-        inv.status_label,
+        inv.status_label if inv.status else "",
         "true" if inv.has_pdf else "false",
     ]
 

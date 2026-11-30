@@ -112,10 +112,17 @@ def print_json(data: Any) -> None:
     sys.stdout.flush()
 
 
+class _CsvBuffer(io.StringIO):
+    def write(self, record: str) -> int:
+        # csv.writer writes one record at a time. CRLF makes Python 3.10 quote both CR and LF in fields;
+        # change only the trailing record separator, leaving field contents untouched.
+        return super().write(record.removesuffix("\r\n") + "\n")
+
+
 def print_csv(header: Sequence[str], rows: Iterable[Sequence[Any]]) -> None:
     """CSV on stdout: comma-separated, a header row, UTF-8 and ``\\n`` line endings on every system."""
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
+    buf = _CsvBuffer(newline="")
+    writer = csv.writer(buf, lineterminator="\r\n")
     writer.writerow(header)
     writer.writerows(rows)
     sys.stdout.flush()

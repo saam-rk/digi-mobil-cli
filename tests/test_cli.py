@@ -134,7 +134,7 @@ def csv_rows(result) -> list[dict[str, str]]:
     import csv
     import io
 
-    return list(csv.DictReader(io.StringIO(result.stdout_bytes.decode("utf-8"))))
+    return list(csv.DictReader(io.StringIO(result.stdout_bytes.decode("utf-8"), newline="")))
 
 
 def test_invoices_csv(fake, logged_in) -> None:
@@ -158,6 +158,25 @@ def test_invoices_csv(fake, logged_in) -> None:
     assert [row["amount_eur"] for row in rows] == ["38.50", "37.00", "41.20", "35.00", "35.00", "44.90"]
 
 
+def test_invoices_csv_preserves_embedded_newlines_and_empty_fields(fake, logged_in) -> None:
+    statuses = [
+        'En revisión, "pendiente"',
+        "En revisión\rpendiente",
+        "En revisión\npendiente",
+        "En revisión\r\npendiente",
+    ]
+    body = {"data": {"invoices": [{"status": status} for status in statuses] + [{}]}}
+    fake.overrides["/v2/contract/500001/invoices"] = lambda req: httpx.Response(200, json=body)
+
+    r = run("invoices", "list", "--format", "csv")
+    assert r.exit_code == 0, r.stderr
+    rows = csv_rows(r)
+    assert [row["status"] for row in rows] == [*statuses, ""]
+    assert [row["status_label"] for row in rows] == [*statuses, ""]
+    assert rows[-1] == dict.fromkeys(CSV_HEADER.split(","), "") | {"contract_id": "500001", "has_pdf": "false"}
+    assert r.stdout_bytes.endswith(b"500001,,,,,,false\n")
+
+
 def test_invoices_csv_respects_filters_and_beats_json_and_pretty(fake, logged_in) -> None:
     assert [row["id"] for row in csv_rows(run("invoices", "list", "--format", "csv", "-n", "2"))] == [
         "F26-0011",
@@ -179,9 +198,10 @@ def test_invoices_csv_with_no_invoices_is_only_the_header(fake, logged_in) -> No
 
 
 def test_invoices_csv_errors_keep_the_contract(fake, logged_in) -> None:
-    r = run("invoices", "list", "--format", "xlsx")
-    assert r.exit_code == 2 and not r.stdout_bytes
-    assert "Unknown format" in json.loads(r.stderr)["error"]["message"]
+    for fmt in ("xlsx", "", " "):
+        r = run("invoices", "list", "--format", fmt)
+        assert r.exit_code == 2 and not r.stdout_bytes
+        assert "Unknown format" in json.loads(r.stderr)["error"]["message"]
     assert not fake.paths()  # a typo never reaches DIGI
 
     # A prepaid-only account (the only real account tried so far): exit 4, nothing on stdout.
