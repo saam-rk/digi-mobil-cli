@@ -20,6 +20,7 @@ ALLOWED_DOMAIN = "digimobil.es"
 SETTINGS_KEYS = {
     "default_line": "Default line (number, alias or ID) for usage/services/puk…",
     "default_contract": "Default contract (ID, number or alias) for invoices…",
+    "language": "Language of the output for people: en (English, the default) or es (Spanish). JSON stays English.",
 }
 
 

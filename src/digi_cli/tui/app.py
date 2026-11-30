@@ -14,12 +14,14 @@ from textual.theme import Theme
 from textual.widgets import ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
 
-from digi_cli import __version__, session
+from digi_cli import __version__, config, i18n, session
 from digi_cli.errors import DigiError
+from digi_cli.i18n import tr
 from digi_cli.models import Line
 from digi_cli.theme import BANNER, GRAD_BRAND, GRAD_HERO, PALETTE, THEME, gradient_text
+from digi_cli.tui.lang import localize_bindings
 from digi_cli.tui.screens import ConfirmScreen, HelpScreen, LoginScreen
-from digi_cli.tui.sections import SECTIONS, FiberSection, LineSection, Section
+from digi_cli.tui.sections import SECTIONS, FiberSection, LineSection, Section, nav_key
 from digi_cli.tui.service import DigiService
 
 DIGI_THEME = Theme(
@@ -62,9 +64,33 @@ def _logo() -> Text:
 def _nav_prompt(index: int, section: type[Section]) -> Text:
     t = Text()
     t.append(f" {section.ICON}  ", style=f"bold {PALETTE['cyan']}")
-    t.append(f"{section.TITLE:<16}")
-    t.append(str(index), style="muted")
+    t.append(f"{tr(section.TITLE):<16}")
+    t.append(nav_key(index), style="muted")
     return t
+
+
+class Shell(Horizontal):
+    """Sidebar and sections. Rebuilt when the language changes; the data stays in the service's cache."""
+
+    @property
+    def digi_app(self) -> DigiApp:
+        return self.app  # type: ignore[return-value]
+
+    def compose(self) -> ComposeResult:
+        app = self.digi_app
+        app.sections = {}
+        with Vertical(id="sidebar"):
+            yield Static(_logo(), id="logo")
+            yield OptionList(
+                *(Option(_nav_prompt(i, s), id=s.KEY) for i, s in enumerate(SECTIONS, 1)),
+                id="nav",
+            )
+            yield Static(id="who")
+        with ContentSwitcher(initial=f"section-{app.current}", id="content"):
+            for cls in SECTIONS:
+                section = cls()
+                app.sections[cls.KEY] = section
+                yield section
 
 
 class DigiApp(App[None]):
@@ -73,7 +99,7 @@ class DigiApp(App[None]):
     CSS_PATH = "digi.tcss"
 
     BINDINGS: ClassVar = [
-        *(Binding(str(i), f"goto('{s.KEY}')", s.TITLE, show=False) for i, s in enumerate(SECTIONS, 1)),
+        *(Binding(nav_key(i), f"goto('{s.KEY}')", s.TITLE, show=False) for i, s in enumerate(SECTIONS, 1)),
         Binding("r", "refresh", "Refresh"),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
@@ -87,22 +113,11 @@ class DigiApp(App[None]):
         self.service = service or DigiService()
         self.sections: dict[str, Section] = {}
         self.current = SECTIONS[0].KEY
+        localize_bindings(self)
 
     # -- layout ---------------------------------------------------------------------
     def compose(self) -> ComposeResult:
-        with Horizontal(id="shell"):
-            with Vertical(id="sidebar"):
-                yield Static(_logo(), id="logo")
-                yield OptionList(
-                    *(Option(_nav_prompt(i, s), id=s.KEY) for i, s in enumerate(SECTIONS, 1)),
-                    id="nav",
-                )
-                yield Static(id="who")
-            with ContentSwitcher(initial=f"section-{SECTIONS[0].KEY}", id="content"):
-                for cls in SECTIONS:
-                    section = cls()
-                    self.sections[cls.KEY] = section
-                    yield section
+        yield Shell(id="shell")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -119,7 +134,7 @@ class DigiApp(App[None]):
         if sess is None:
             self.push_screen(LoginScreen())
         elif sess.is_expired:
-            self.push_screen(LoginScreen("Your Mi DIGI session has expired. Sign in again."))
+            self.push_screen(LoginScreen(tr("Your Mi DIGI session has expired. Sign in again.")))
         else:
             self.sections[self.current].activate()
 
@@ -131,18 +146,18 @@ class DigiApp(App[None]):
             sess = None
         if sess is None or sess.is_expired:
             t.append("○ ", style="err")
-            t.append("not signed in", style="muted")
+            t.append(tr("not signed in"), style="muted")
         else:
             info = sess.public_dict()
             t.append("● ", style="ok")
-            t.append("session saved", style="muted")  # not "active": nothing here asks DIGI
+            t.append(tr("session saved"), style="muted")  # not "active": nothing here asks DIGI
             days = info.get("expires_in_days")
             if days is not None and sess.expires and days < 1:
                 # Drawn once, not ticking: a clock time stays true where "in 14 min" would not.
-                t.append(f"\n  expires at {sess.expires.astimezone():%H:%M}", style="muted")
+                t.append("\n  " + tr("expires at {time}", time=f"{sess.expires.astimezone():%H:%M}"), style="muted")
             elif days is not None:
-                t.append(f"\n  expires in {days:g} days", style="muted")
-        t.append("\nunofficial, read-only", style="muted")
+                t.append("\n  " + tr("expires in {days} days", days=f"{days:g}"), style="muted")
+        t.append("\n" + tr("unofficial, read-only"), style="muted")
         self.query_one("#who", Static).update(t)
 
     # -- navigation ------------------------------------------------------------------
@@ -194,12 +209,16 @@ class DigiApp(App[None]):
         current = self.sections[self.current]
         if current.loading:
             # Holding r must not queue a pile of requests against the account.
-            self.notify("Still loading…", timeout=1.5)
+            self.notify(tr("Still loading…"), timeout=1.5)
             return
         if not self.service.clear_cache():
             # DIGI said how long to wait (Retry-After): asking earlier would only prolong the block.
             at = self.service.retry_at()
-            message = f"DIGI asked to wait: try again at {at:%H:%M}." if at else "DIGI asked to wait before retrying."
+            message = (
+                tr("DIGI asked to wait: try again at {time}.", time=f"{at:%H:%M}")
+                if at
+                else tr("DIGI asked to wait before retrying.")
+            )
             self.notify(message, severity="warning", timeout=4)
             return
         for section in self.sections.values():
@@ -220,7 +239,7 @@ class DigiApp(App[None]):
         except DigiError:
             current = None
         if current is not None and current.source == "env":
-            self.notify("The session comes from DIGI_TOKEN: remove that environment variable.", severity="warning")
+            self.notify(tr("The session comes from DIGI_TOKEN: remove that environment variable."), severity="warning")
             return
 
         def done(confirmed: bool | None) -> None:
@@ -229,28 +248,58 @@ class DigiApp(App[None]):
             session.delete()
             self._forget_everything()
             self._update_who()
-            self.notify("Local session deleted. To end it on DIGI's side, also sign out on the website.")
+            self.notify(tr("Local session deleted. To end it on DIGI's side, also sign out on the website."))
             self.push_screen(LoginScreen())
 
         self.push_screen(
-            ConfirmScreen("Sign out", "Delete the Mi DIGI session saved on this computer?", "Sign out"),
+            ConfirmScreen(tr("Sign out"), tr("Delete the Mi DIGI session saved on this computer?"), tr("Sign out")),
             done,
         )
 
     def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
         if screen is self.default_screen:
             for i, s in enumerate(SECTIONS, 1):
-                yield SystemCommand(f"Go to {s.TITLE}", f"Open the {s.TITLE} section (key {i})", self._goto_cb(s.KEY))
-            yield SystemCommand("Refresh", "Ask DIGI again for the data on screen (key r)", self.action_refresh)
+                title = tr(s.TITLE)
+                yield SystemCommand(
+                    tr("Go to {section}", section=title),
+                    tr("Open the {section} section (key {key})", section=title, key=nav_key(i)),
+                    self._goto_cb(s.KEY),
+                )
+            yield SystemCommand(tr("Refresh"), tr("Ask DIGI again for the data on screen (key r)"), self.action_refresh)
             yield SystemCommand(
-                "Sign in again", "Sign in with a browser window or paste a Cookie header", self.action_login
+                tr("Sign in again"), tr("Sign in with a browser window or paste a Cookie header"), self.action_login
             )
-            yield SystemCommand("Sign out", "Delete the session saved on this computer", self.action_logout)
-            yield SystemCommand("Help", "Keyboard shortcuts (key ?)", self.action_help)
-        yield from super().get_system_commands(screen)
+            yield SystemCommand(tr("Sign out"), tr("Delete the session saved on this computer"), self.action_logout)
+            yield SystemCommand(tr("Help"), tr("Keyboard shortcuts (key ?)"), self.action_help)
+        # Textual's own commands (theme, keys, quit…): in the same language when the catalog knows them.
+        for command in super().get_system_commands(screen):
+            yield command._replace(title=tr(command.title), help=tr(command.help))
 
     def _goto_cb(self, key: str) -> Any:
         return lambda: self.show_section(key, focus=True)
+
+    # -- language ----------------------------------------------------------------------
+    async def change_language(self, code: str) -> None:
+        """Save ``code`` as the language (of the app and of the CLI) and redraw everything in it.
+
+        The sections are built again, but their data stays in the service's cache: a change of language never
+        asks DIGI again.
+        """
+        code = i18n.normalize(code) or i18n.DEFAULT
+        settings = config.load_settings()
+        settings["language"] = code
+        config.save_settings(settings)
+        i18n.set_language(code)
+        localize_bindings(self)
+        await self.query_one(Shell).recompose()
+        self._update_who()
+        for screen in self.screen_stack[1:]:
+            relabel = getattr(screen, "relabel", None)
+            if relabel is not None:
+                await relabel()
+        self.refresh_bindings()
+        if self._main_on_top():
+            self.show_section(self.current, focus=True)
 
     # -- session events ------------------------------------------------------------------
     def _forget_everything(self) -> None:
@@ -275,5 +324,6 @@ class DigiApp(App[None]):
         self._update_who()
         while not self._main_on_top():
             self.pop_screen()
-        self.notify(f"Hello{', ' + name if name else ''}! Session imported.", title="Mi DIGI", timeout=4)
+        message = tr("Hello, {name}! Session imported.", name=name) if name else tr("Hello! Session imported.")
+        self.notify(message, title="Mi DIGI", timeout=4)
         self.show_section(self.current)  # every section is stale now, so this reloads it

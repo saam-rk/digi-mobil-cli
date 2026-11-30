@@ -9,14 +9,15 @@ from urllib.parse import unquote, urlsplit
 
 import typer
 
-from digi_cli import __version__, config, output, session
+from digi_cli import __version__, config, i18n, output, session
 from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
+from digi_cli.i18n import tr
 from digi_cli.redact import REDACTED, redact
 from digi_cli.ui import fmt_time_left, render_banner, render_config, render_doctor, render_theme
 
-config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
+config_app = typer.Typer(help="Local settings: default line and contract, and the language.", no_args_is_help=True)
 
 # `doctor` warns when the saved session ends within this many minutes (a real session lasts 15).
 SESSION_WARN_MINUTES = 5
@@ -156,15 +157,27 @@ def config_show() -> None:
 @config_app.command("set")
 @guard
 def config_set(
-    key: str = typer.Argument(..., help="default_line | default_contract"), value: str = typer.Argument(...)
+    key: str = typer.Argument(..., help="default_line | default_contract | language"), value: str = typer.Argument(...)
 ) -> None:
-    """Set a setting, e.g.: digi config set default_line 612345678"""
+    """Set a setting, e.g.: digi config set default_line 612345678 · digi config set language es"""
     key = key.replace("-", "_")
     if key not in config.SETTINGS_KEYS:
-        raise UsageError(f"Unknown setting: {key}", hint="Available: " + ", ".join(config.SETTINGS_KEYS))
+        raise UsageError(
+            tr("Unknown setting: {key}", key=key), hint=tr("Available: {keys}", keys=", ".join(config.SETTINGS_KEYS))
+        )
+    if key == "language":
+        code = i18n.normalize(value)
+        if code is None:
+            raise UsageError(
+                tr("Unknown language: {value}", value=value),
+                hint=tr("Available: {keys}", keys=", ".join(f"{k} ({v})" for k, v in i18n.LANGUAGES.items())),
+            )
+        value = code
     settings = config.load_settings()
     settings[key] = value
     config.save_settings(settings)
+    if key == "language":
+        i18n.set_language(None)  # what follows (the confirmation) already speaks the new language
     output.emit(
         {"settings": {k: settings.get(k) for k in config.SETTINGS_KEYS}, "path": str(config.settings_path())},
         render_config,
@@ -179,6 +192,8 @@ def config_unset(key: str = typer.Argument(...)) -> None:
     settings = config.load_settings()
     settings.pop(key, None)
     config.save_settings(settings)
+    if key == "language":
+        i18n.set_language(None)
     output.emit(
         {"settings": {k: settings.get(k) for k in config.SETTINGS_KEYS}, "path": str(config.settings_path())},
         render_config,

@@ -349,7 +349,7 @@ fails.
 |---------|--------|
 | `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI), `method` (`browser`: signed in through the sign-in window; `paste`: pasted or piped) and `saved_to` (local session path). In a terminal, `auth login` writes its consent question to stderr before any result |
 | `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
-| `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract"}, "path"}` |
+| `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract", "language"}, "path"}` (`language`: `en`, `es` or null) |
 | `digi version` | `{"name", "version", "official", "python"}` |
 | `digi` (no command) | `{"name", "version", "help"}` |
 | `digi theme` | The palette: `{"<color name>": "#rrggbb"}` |

@@ -235,3 +235,15 @@ ConfirmScreen.-wide #confirm-card {
 .modal-title {
     margin: 0 0 1 0;
 }
+
+/* -- settings ---------------------------------------------------------------------- */
+
+.setting-label {
+    height: auto;
+    margin: 1 0 0 0;
+}
+
+.setting-note {
+    height: auto;
+    margin: 0 0 0 1;
+}
