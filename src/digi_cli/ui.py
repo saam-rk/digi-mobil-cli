@@ -19,6 +19,7 @@ from digi_cli import __version__
 from digi_cli.errors import DigiError
 from digi_cli.models import (
     Account,
+    Allowance,
     Contract,
     EstimatedInvoice,
     Fiber,
@@ -354,6 +355,31 @@ def _line_header(line: Line) -> Text:
     return t
 
 
+def _allowance_amount(x: float | None, unit: str) -> str:
+    return fmt_gb(x) if unit == "GB" else f"{fmt_num(x)} {unit}"
+
+
+def allowances_grid(allowances: list[Allowance]) -> Table:
+    """Breakdown by data, calls and SMS: what is left of each, or ``Unlimited``."""
+    g = Table.grid(padding=(0, 2))
+    g.add_column(style="label", no_wrap=True, min_width=10)
+    g.add_column(no_wrap=True)
+    for a in allowances:
+        value = Text()
+        if a.unlimited:
+            value.append("Unlimited", style="ok")
+            if a.used:
+                value.append(f" · {_allowance_amount(a.used, a.unit)} used", style="muted")
+        elif a.unit == "GB":
+            value.append(fmt_gb(a.remaining), style="bold")
+            value.append(f" / {fmt_gb(a.total)}", style="muted")
+        else:
+            value.append(fmt_num(a.remaining), style="bold")
+            value.append(f" / {fmt_num(a.total)} {a.unit}", style="muted")
+        g.add_row(a.label, value)
+    return g
+
+
 def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) -> Group:
     width = bar_width or (16 if compact else BAR_WIDTH)
     parts: list[RenderableType] = [_line_header(u.line), Text("")]
@@ -422,6 +448,10 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
             ),
         )
         parts.append(per)
+
+    if u.allowances:
+        parts.append(Text(""))
+        parts.append(allowances_grid(u.allowances))
 
     extras: list[tuple[str, Any]] = []
     if u.line.is_prepaid and u.billing_end and not u.billing_start:

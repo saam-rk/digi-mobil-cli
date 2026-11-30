@@ -269,6 +269,15 @@ def test_pretty_prepaid_usage_shows_bundle_end_without_billing_start(fake, logge
     assert r.exit_code == 0 and "Bundle ends" in r.stdout and "2026" in r.stdout
 
 
+def test_pretty_usage_shows_the_breakdown(fake, logged_in) -> None:
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json=load("real/prepaid_mobile.json"))
+    r = run("--pretty", "--plain", "usage", "5")
+    assert r.exit_code == 0, r.stderr
+    expected = ("Roaming data", "19 GB / 19.26 GB", "Calls to DIGI", "Unlimited", "100 / 100 min", "1,000 / 1,000 SMS")
+    for text in expected:
+        assert text in r.stdout, text
+
+
 def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:
     r = run("--pretty", "--plain", "lines", "--kind", "mobile")
     assert r.exit_code == 0, r.stderr

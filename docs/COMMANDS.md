@@ -53,7 +53,7 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 
 | Command | What it does |
 |---------|--------------|
-| `digi usage [LINE] [--all]` | Plan GB, rollover and extra, period, days left, out-of-plan spending and balance |
+| `digi usage [LINE] [--all]` | Plan GB, rollover and extra, period, days left, out-of-plan spending and balance, and the breakdown by national and roaming data, calls and SMS |
 | `digi invoices list [-c CONTRACT] [-n N] [--status paid\|unpaid]` | History with trend (sparkline) |
 | `digi invoices last [-c CONTRACT]` | Latest invoice |
 | `digi invoices next [-c CONTRACT]` | Estimated invoice |

@@ -224,6 +224,44 @@ def test_real_prepaid_usage_ends_with_the_active_bundle() -> None:
     assert u.line is line and line.product == "50 GB + Ilimitadas"
 
 
+def test_real_prepaid_usage_breakdown() -> None:
+    u = parse_usage(body("real/prepaid_mobile.json"), real_line(), today=date(2026, 11, 20))
+    got = [(a.measure, a.category, a.label, a.unlimited, a.remaining, a.total, a.used, a.unit) for a in u.allowances]
+    assert got == [
+        # National data is the gauge, the same figure as the buckets; the bundle's NATIONAL (50 of 89.26) is not.
+        ("data", "NATIONAL", "National data", False, u.remaining_gb, u.total_gb, 51.06, "GB"),
+        # Roaming adds up every bundle (11 + 8 GB), as DIGI's gauge does; `used` came in MB.
+        ("data", "ROAMING", "Roaming data", False, 19.0, 19.26, 0.26, "GB"),
+        ("data", "FUV", "Low-speed data", False, 2.5, 2.5, 0.0, "GB"),
+        # Unlimited calls come as 10000 minutes: that placeholder is not a limit.
+        ("calls", "ONNET", "Calls to DIGI", True, None, None, 0.0, "min"),
+        ("calls", "OFFNET", "Calls to other networks", True, None, None, 0.0, "min"),
+        ("calls", "OFFNET_INT", "International calls", False, 100.0, 100.0, 0.0, "min"),
+        ("sms", "OFFNET", "SMS", False, 1000.0, 1000.0, 0.0, "SMS"),
+    ]
+    assert (u.remaining_gb, u.total_gb) == (63.2, 114.26)
+
+
+def test_usage_breakdown_edge_cases() -> None:
+    line = real_line()
+    data = body("real/prepaid_mobile.json")
+    bundle = data["subscriber"]["products"][0]
+    # Without the gauge's roaming, the bundle's; `CALL` is read like `CALLS`; unknown categories are kept.
+    del data["subscriber"]["gauge"]["roaming"]
+    bundle["CALL"] = {"ROAMING_X": dict(bundle.pop("CALLS")["OFFNET_INT"], category="ROAMING_X")}
+    u = parse_usage(data, line, today=date(2026, 11, 20))
+    by = {(a.measure, a.category): a for a in u.allowances}
+    assert (by["data", "ROAMING"].remaining, by["data", "ROAMING"].total) == (11.0, 11.26)
+    assert by["calls", "ROAMING_X"].label == "Calls · ROAMING_X"
+
+    # A postpaid line without bundles only gets national data; an unlimited plan gets no "0 of 0".
+    postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    u = parse_usage(body("postpaid_mobile.json"), postpaid, today=date(2026, 11, 20))
+    assert [(a.category, a.remaining, a.total) for a in u.allowances] == [("NATIONAL", 94.4, 121.0)]
+    u = parse_usage(body("unlimited_mobile.json"), postpaid, today=date(2026, 11, 20))
+    assert [(a.category, a.unlimited, a.total) for a in u.allowances] == [("NATIONAL", True, None)]
+
+
 def test_real_prepaid_services_and_118_envelope() -> None:
     svcs = parse_services(
         ("services", body("real/prepaid_services.json", "packageServicesStatus")),

@@ -19,6 +19,7 @@ run `digi home` just to answer one thing.
 | GB left, rollover, when data renews | `digi usage -j` | `unlimited`, `remaining_gb`, `buckets[]`, `billing_end`, `days_left` |
 | Same, for every mobile line | `digi usage --all -j` | array of the same objects |
 | Out-of-plan spending this month | `digi usage -j` | `extra_charges_eur` |
+| Roaming data, minutes or SMS left | `digi usage -j` | `allowances[]` (`measure`, `category`, `remaining`, `unit`, `unlimited`) |
 | Latest invoice | `digi invoices last -j` | `invoice.amount_eur`, `invoice.date`, `invoice.status_label` |
 | Pending invoices | `digi invoices list --status unpaid -j` | `invoices[]` |
 | Invoice history or trend | `digi invoices list -n 12 -j` | `invoices[]`, newest first |

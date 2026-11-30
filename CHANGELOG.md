@@ -2,6 +2,10 @@
 
 ## Unreleased (experiment)
 
+- `digi usage` breaks usage down by national and roaming data, calls and SMS (`allowances`), with what is left of
+  each or `Unlimited`. Data comes from DIGI's gauge (the same figures as the buckets); calls, SMS and low-speed data
+  from the active bundle. Checked against a real prepaid response; postpaid lines may only show national data.
+
 - Normalizers checked against real, anonymized prepaid responses (`tests/fixtures/real/`). Fixed: the plan name of
   each line (`product`; on prepaid lines, `usage` and `home` show the active bundle, e.g. `50 GB + Ilimitadas`), the end of a prepaid bundle (`billing_end` now comes from the active bundle's `endDate` instead
   of `estimatedTerminationDate`, which was the day of the query and gave 0 days left), the real names of line services, the 118xx status (no more
