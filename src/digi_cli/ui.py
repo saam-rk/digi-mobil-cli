@@ -360,11 +360,16 @@ def _allowance_amount(x: float | None, unit: str) -> str:
 
 
 def allowances_grid(allowances: list[Allowance]) -> Table:
-    """Breakdown by data, calls and SMS: what is left of each, or ``Unlimited``."""
+    """Breakdown by data, calls and SMS: what is left of each, or ``Unlimited``, grouped by bundle."""
     g = Table.grid(padding=(0, 2))
     g.add_column(style="label", no_wrap=True, min_width=10)
     g.add_column(no_wrap=True)
+    bundle: str | None = None
     for a in allowances:
+        if a.bundle and a.bundle != bundle:
+            bundle = a.bundle
+            until = f"until {fmt_date(a.bundle_end)}" if a.bundle_end else ""
+            g.add_row(Text(bundle, style="bold"), Text(until, style="muted"))
         value = Text()
         if a.unlimited:
             value.append("Unlimited", style="ok")
@@ -376,7 +381,7 @@ def allowances_grid(allowances: list[Allowance]) -> Table:
         else:
             value.append(fmt_num(a.remaining), style="bold")
             value.append(f" / {fmt_num(a.total)} {a.unit}", style="muted")
-        g.add_row(a.label, value)
+        g.add_row(f"  {a.label}" if a.bundle else a.label, value)
     return g
 
 

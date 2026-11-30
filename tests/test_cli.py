@@ -270,10 +270,14 @@ def test_pretty_prepaid_usage_shows_bundle_end_without_billing_start(fake, logge
 
 
 def test_pretty_usage_shows_the_breakdown(fake, logged_in) -> None:
-    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json=load("real/prepaid_mobile.json"))
+    real = load("real/prepaid_mobile.json")
+    for product in real["data"]["subscriber"]["products"]:
+        product["endDate"]["year"] = "2099"  # both bundles still running whatever today is
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json=real)
     r = run("--pretty", "--plain", "usage", "5")
     assert r.exit_code == 0, r.stderr
-    expected = ("Roaming data", "19 GB / 19.26 GB", "Calls to DIGI", "Unlimited", "100 / 100 min", "1,000 / 1,000 SMS")
+    expected = ("Roaming data", "19 GB / 19.26 GB", "50 GB + Ilimitadas", "Calls to DIGI", "Unlimited")
+    expected += ("100 / 100 min", "1,000 / 1,000 SMS", "25 GB +100 Minutos", "99 / 100 min")
     for text in expected:
         assert text in r.stdout, text
     # A postpaid line gets only national data: the card does not repeat the headline as a breakdown.

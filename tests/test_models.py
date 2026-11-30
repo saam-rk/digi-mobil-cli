@@ -226,33 +226,46 @@ def test_real_prepaid_usage_ends_with_the_active_bundle() -> None:
 
 def test_real_prepaid_usage_breakdown() -> None:
     u = parse_usage(body("real/prepaid_mobile.json"), real_line(), today=date(2026, 11, 20))
-    got = [(a.measure, a.category, a.label, a.unlimited, a.remaining, a.total, a.used, a.unit) for a in u.allowances]
+    got = [(a.bundle, a.category, a.label, a.unlimited, a.remaining, a.total, a.used, a.unit) for a in u.allowances]
+    plan, older = "50 GB + Ilimitadas", "25 GB +100 Minutos"
     assert got == [
         # National data is the gauge, the same figure as the buckets; the bundle's NATIONAL (50 of 89.26) is not.
-        ("data", "NATIONAL", "National data", False, u.remaining_gb, u.total_gb, 51.06, "GB"),
-        # Roaming adds up every bundle (11 + 8 GB), as DIGI's gauge does; `used` came in MB.
-        ("data", "ROAMING", "Roaming data", False, 19.0, 19.26, 0.26, "GB"),
-        ("data", "FUV", "Low-speed data", False, 2.5, 2.5, 0.0, "GB"),
+        (None, "NATIONAL", "National data", False, u.remaining_gb, u.total_gb, 51.06, "GB"),
+        # Roaming adds up both bundles (11 + 8 GB, as Mi DIGI shows them), as DIGI's gauge does; `used` came in MB.
+        (None, "ROAMING", "Roaming data", False, 19.0, 19.26, 0.26, "GB"),
+        (plan, "FUV", "Low-speed data", False, 2.5, 2.5, 0.0, "GB"),
         # Unlimited calls come as 10000 minutes: that placeholder is not a limit.
-        ("calls", "ONNET", "Calls to DIGI", True, None, None, 0.0, "min"),
-        ("calls", "OFFNET", "Calls to other networks", True, None, None, 0.0, "min"),
-        ("calls", "OFFNET_INT", "International calls", False, 100.0, 100.0, 0.0, "min"),
-        ("sms", "OFFNET", "SMS", False, 1000.0, 1000.0, 0.0, "SMS"),
+        (plan, "ONNET", "Calls to DIGI", True, None, None, 0.0, "min"),
+        (plan, "OFFNET", "Calls to other networks", True, None, None, 0.0, "min"),
+        (plan, "OFFNET_INT", "International calls", False, 100.0, 100.0, 0.0, "min"),
+        (plan, "OFFNET", "SMS to DIGI", False, 1000.0, 1000.0, 0.0, "SMS"),
+        # Topped up twice in a month: the older bundle is not `active` but has not ended, and Mi DIGI still
+        # shows its minutes ("1 min de 100") and SMS.
+        (older, "FUV", "Low-speed data", False, 1.5, 1.5, 0.0, "GB"),
+        (older, "ONNET", "Calls to DIGI", True, None, None, 8.0, "min"),
+        (older, "OFFNET_NAT_INT", "National and international calls", False, 99.0, 100.0, 1.0, "min"),
+        (older, "OFFNET", "SMS to DIGI", False, 1000.0, 1000.0, 0.0, "SMS"),
     ]
+    assert [a.measure for a in u.allowances[:3]] == ["data"] * 3 and u.allowances[3].measure == "calls"
+    assert {(a.bundle, a.bundle_end) for a in u.allowances if a.bundle} == {(plan, "2026-12-14"), (older, "2026-11-28")}
     assert (u.remaining_gb, u.total_gb) == (63.2, 114.26)
+
+    # Once the older bundle ends, only the active one is left.
+    u = parse_usage(body("real/prepaid_mobile.json"), real_line(), today=date(2026, 11, 29))
+    assert {a.bundle for a in u.allowances} == {None, plan}
 
 
 def test_usage_breakdown_edge_cases() -> None:
     line = real_line()
     data = body("real/prepaid_mobile.json")
     bundle = data["subscriber"]["products"][0]
-    # Without the gauge's roaming, the bundle's; `CALL` is read like `CALLS`; unknown categories are kept.
+    # Without the gauge's roaming, each bundle's; `CALL` is read like `CALLS`; unknown categories are kept.
     del data["subscriber"]["gauge"]["roaming"]
     bundle["CALL"] = {"ROAMING_X": dict(bundle.pop("CALLS")["OFFNET_INT"], category="ROAMING_X")}
     u = parse_usage(data, line, today=date(2026, 11, 20))
-    by = {(a.measure, a.category): a for a in u.allowances}
-    assert (by["data", "ROAMING"].remaining, by["data", "ROAMING"].total) == (11.0, 11.26)
-    assert by["calls", "ROAMING_X"].label == "Calls · ROAMING_X"
+    roaming = [(a.bundle, a.remaining, a.total) for a in u.allowances if a.category == "ROAMING"]
+    assert roaming == [("50 GB + Ilimitadas", 11.0, 11.26), ("25 GB +100 Minutos", 8.0, 8.0)]
+    assert next(a for a in u.allowances if a.category == "ROAMING_X").label == "Calls · ROAMING_X"
 
     # A postpaid line without bundles only gets national data; an unlimited plan gets no "0 of 0".
     postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]

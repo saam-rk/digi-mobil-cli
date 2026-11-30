@@ -123,10 +123,10 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
   "is_blocked": false,
   "extra_charges_eur": { "call": 0.0, "sms": 0.15, "data": 0.0 },
   "allowances": [
-    { "measure": "data", "category": "NATIONAL", "label": "National data", "unlimited": false, "remaining": 94.4, "total": 121.0, "used": 26.6, "unit": "GB" },
-    { "measure": "data", "category": "ROAMING", "label": "Roaming data", "unlimited": false, "remaining": 19.0, "total": 19.26, "used": 0.26, "unit": "GB" },
-    { "measure": "calls", "category": "ONNET", "label": "Calls to DIGI", "unlimited": true, "remaining": null, "total": null, "used": 8.0, "unit": "min" },
-    { "measure": "sms", "category": "OFFNET", "label": "SMS", "unlimited": false, "remaining": 1000.0, "total": 1000.0, "used": 0.0, "unit": "SMS" }
+    { "measure": "data", "category": "NATIONAL", "label": "National data", "unlimited": false, "remaining": 94.4, "total": 121.0, "used": 26.6, "unit": "GB", "bundle": null, "bundle_end": null },
+    { "measure": "data", "category": "ROAMING", "label": "Roaming data", "unlimited": false, "remaining": 19.0, "total": 19.26, "used": 0.26, "unit": "GB", "bundle": null, "bundle_end": null },
+    { "measure": "calls", "category": "ONNET", "label": "Calls to DIGI", "unlimited": true, "remaining": null, "total": null, "used": 8.0, "unit": "min", "bundle": "25 GB +100 Minutos", "bundle_end": "2026-12-10" },
+    { "measure": "sms", "category": "OFFNET", "label": "SMS to DIGI", "unlimited": false, "remaining": 1000.0, "total": 1000.0, "used": 0.0, "unit": "SMS", "bundle": "25 GB +100 Minutos", "bundle_end": "2026-12-10" }
   ],
   "fetched_at": "2026-11-29T01:07:10+00:00"
 }
@@ -165,22 +165,25 @@ Allowance:
 | Field | Type | Meaning |
 |-------|------|---------|
 | `measure` | string | `data`, `calls` or `sms` |
-| `category` | string | DIGI's category, as it sends it. Seen so far: `NATIONAL`, `ROAMING` and `FUV` (low-speed data once the GB run out) for data; `ONNET` (to DIGI numbers), `OFFNET` (to other networks), `OFFNET_INT` (international) and `OFFNET_NAT_INT` (national and international together) for calls; `OFFNET` for SMS. Other categories are passed through |
+| `category` | string | DIGI's category, as it sends it. Seen so far: `NATIONAL`, `ROAMING` and `FUV` (low-speed data once the GB run out) for data; `ONNET` (to DIGI numbers), `OFFNET` (to other networks), `OFFNET_INT` (international) and `OFFNET_NAT_INT` (national and international together) for calls; `OFFNET` for SMS (Mi DIGI calls them "SMS a DIGI"). Other categories are passed through |
 | `label` | string | Readable name, e.g. `Roaming data`. Unknown categories get `Calls · CATEGORY` |
 | `unlimited` | bool | No limit. Then `remaining` and `total` are `null`: DIGI sends a placeholder amount (10000 minutes) that is not a real limit |
 | `remaining` | number \| null | What is left, in `unit` |
 | `total` | number \| null | Size of the allowance, in `unit` |
 | `used` | number \| null | What has been used, in `unit` (also on unlimited allowances) |
 | `unit` | string | `GB` for data (converted from MB when needed), `min` for calls, `SMS` for SMS |
+| `bundle` | string \| null | Name of the bundle it belongs to (e.g. `50 GB + Ilimitadas`). `null` for national and roaming data, which every bundle shares |
+| `bundle_end` | string \| null | Last day of that bundle (`endDate`). `null` when `bundle` is |
 
 Where each figure comes from:
 
 - **National data** (`NATIONAL`) is the same figure as `remaining_gb` / `total_gb`: all buckets added up. On unlimited
   plans it is one `unlimited: true` entry.
-- **Roaming data** (`ROAMING`) is DIGI's roaming gauge, which adds up every bundle still counted (e.g. 11 GB of the
-  active bundle + 8 GB of the previous one). Without that gauge, the active bundle's.
-- **Calls, SMS and low-speed data** come from the **active bundle only** (the one `billing_end` comes from on prepaid
-  lines). Whether minutes left in the previous bundle can still be used is not known.
+- **Roaming data** (`ROAMING`) is DIGI's roaming gauge, which adds up every running bundle (e.g. 11 GB + 8 GB; Mi DIGI
+  shows them bundle by bundle). Without that gauge, one entry per bundle.
+- **Calls, SMS and low-speed data** come **bundle by bundle**, since they cannot be added up (unlimited national calls
+  in one, 100 national and international minutes in another). Every bundle that has not ended is listed, the active
+  one first: topping up twice in a month leaves two running, and Mi DIGI shows both until each `bundle_end`.
 - Only checked against a real **prepaid** response. On postpaid lines DIGI has not been seen sending the breakdown:
   expect only national data.
 
