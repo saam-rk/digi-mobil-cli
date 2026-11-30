@@ -18,23 +18,32 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 
 **Conclusion: not without the browser, as far as we know; it is still unknown whether ordinary requests extend it.**
 
-- What expires is the `midigi_bearer` cookie: an `httpOnly` JWT that lasts **exactly 15 minutes** from sign-in
+- What expires is the `midigi_bearer` cookie: a JWT that lasts **exactly 15 minutes** from sign-in
   (`exp − iat` = 900 s in a real session), which matches the sessions seen dying 15–30 minutes after sign-in. DIGI
   rejects the `midigi` cookie alone. The `midigi_device` cookie is another JWT, valid for **60 days**, but by its
   name and claims it seems to identify the device for the sign-in (`/login`, 2FA), which the CLI never calls
   (`RISKS.md`, T2). See `AUTHENTICATION.md`, *How long the session lasts*.
-- There is no refresh token or renewal endpoint in Mi DIGI's public JavaScript (`main.*.js`, read once on
-  2026-11-30): on any 401 the website signs out and sends you back to the login page (`sessionExpired`). The website
-  may still renew `midigi_bearer` from the server with `Set-Cookie` on ordinary answers (invisible to JavaScript),
-  but that is **not confirmed**.
+- Mi DIGI's main JavaScript bundle (`main.*.js`, read once on 2026-11-30; the 13 chunks it loads on demand were
+  not read) has no refresh token, renewal or keep-alive call and no inactivity timer, and never mentions
+  `midigi_bearer` (so it is probably `httpOnly`): on any 401 the website signs out and sends you back to the login
+  page (`sessionExpired`). DIGI's server may still renew `midigi_bearer` with `Set-Cookie` on ordinary answers
+  (invisible to JavaScript), but that is **not confirmed**.
 - The CLI would lose that renewal anyway: `DigiClient` sends the saved `Cookie` header as is and never stores a
   `Set-Cookie` from DIGI, not even within the same command (checked with a mock transport).
-- So a `watch` that asks every ≥ 15 minutes always meets an expired token from its second query on, whatever DIGI
-  does.
+- So a `watch` that asks every ≥ 15 minutes meets an expired token from its second query on, even if DIGI renews
+  it on use (assuming a renewed token also lasts 15 minutes).
 
-**What would settle it:** one capture by the account holder, right after `digi auth login`: three ordinary GETs
-(minutes 0, 12 and 21), each sending the cookies the previous answer set, noting only the names, attributes and
-expiry of the `Set-Cookie` headers (never the values). If minute 21 is accepted, DIGI renews the session on use.
+**What would settle it**, in this order, done by the account holder:
+
+1. **In the browser, no requests from the CLI.** Sign in to Mi DIGI as usual and keep using it past 15 minutes.
+   In DevTools → *Application* → *Cookies*, note the `Expires` and `HttpOnly` columns of `midigi_bearer` and
+   whether `Expires` moves forward, and in *Network* which answer carried the `Set-Cookie` (names and attributes
+   only, never values). If the website signs you out at minute 15 although you were using it, the lifetime is
+   absolute and nothing can renew it.
+2. **Only if step 1 shows a renewal, and with the holder's explicit OK:** right after `digi auth login`, three
+   ordinary GETs from the CLI's side (minutes 0, 12 and 21), each sending the cookies the previous answer set. The
+   browser's requests are not identical to the CLI's, so a "no" here alone would not prove that renewal is
+   impossible. If minute 21 is accepted, a `watch` could keep the session alive.
 
 **Options for `watch`** (to be decided; nothing implemented):
 

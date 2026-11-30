@@ -144,7 +144,7 @@ Observed on a real account (2026-11-30), from the shape of the saved cookies, wi
 | Cookie | What it is | Lifetime |
 |--------|------------|----------|
 | `midigi` | URL-encoded JSON with `uuid` and the opaque `token` | The cookie lasts about 24 days, but alone it gets a 401 |
-| `midigi_bearer` | `httpOnly` JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`) | **15 minutes** from sign-in |
+| `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), probably `httpOnly` | **15 minutes** from sign-in |
 | `midigi_device` | JWT that seems to identify the device for the sign-in (claims `uuid`, `code`, `iat`, `exp`) | 60 days |
 
 So **a session lasts about 15 minutes**, which matches the sessions seen dying 15–30 minutes after sign-in.
@@ -152,8 +152,9 @@ Known limits:
 
 - `digi auth status` reads the expiry only from the `token` (opaque, no `exp`), so it keeps saying `logged_in: true`
   with `expires_at: null` after the session has ended. `digi auth status --check` asks DIGI and tells the truth.
-- Mi DIGI's public JavaScript has no refresh token or renewal call: on a 401 the website signs out. Whether DIGI's
-  server renews `midigi_bearer` with `Set-Cookie` while you use the website is not known yet.
+- Mi DIGI's main JavaScript bundle has no refresh token, renewal call or inactivity timer: on a 401 the website
+  signs out. Whether DIGI's server renews `midigi_bearer` with `Set-Cookie` while you use the website is not known
+  yet (`ROADMAP.md` says how to find out).
 - The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in. If DIGI renewed
   the session that way, the CLI would not notice.
 - `midigi_device` lasts longer, but it seems to belong to the sign-in (`/login`, 2FA), which the CLI does not call.

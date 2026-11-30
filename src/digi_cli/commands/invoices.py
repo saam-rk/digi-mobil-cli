@@ -32,7 +32,7 @@ def list_(
     """Invoice history of the contract."""
     fmt = (fmt or "auto").strip().lower()
     if fmt not in FORMATS:
-        raise UsageError(f"Unknown format «{fmt}».", hint="Use --format csv, or leave it out.")
+        raise UsageError(f"Unknown format «{fmt}».", hint="Use --format csv, or leave it out (JSON is --json).")
     with client() as c, output.working():
         ct = select_contract(fetch_contracts(c), contract, postpaid=True)
         items = parse_invoices(c.invoices(ct.id))
