@@ -161,7 +161,7 @@ Known limits:
   signs out.
 - The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
 
-So run what you need within 15 minutes of signing in. `digi watch usage` is on hold for the same reason
+So run what you need within 15 minutes of signing in. That is also why `digi watch usage` was dropped
 (`ROADMAP.md`, 0.2).
 
 ## On a server or over SSH (no desktop)
