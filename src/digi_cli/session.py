@@ -25,6 +25,8 @@ from digi_cli.errors import AuthExpired, DigiError, NotAuthenticated, UsageError
 from digi_cli.redact import mask
 
 SESSION_COOKIE = "midigi"
+# A 15-minute JWT set at sign-in. DIGI's token is opaque, so this cookie's `exp` is when the session ends.
+BEARER_COOKIE = "midigi_bearer"
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 
@@ -43,7 +45,7 @@ class Session:
         if self.expires_at:
             with contextlib.suppress(ValueError):
                 return datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
-        return jwt_expiry(self.token)
+        return jwt_expiry(self.token) or jwt_expiry(self.cookies.get(BEARER_COOKIE, ""))
 
     @property
     def is_expired(self) -> bool:
@@ -69,6 +71,7 @@ class Session:
             "imported_at": self.imported_at or None,
             "expires_at": self.expires.isoformat() if self.expires else None,
             "expires_in_days": round(left / 86400, 1) if left is not None else None,
+            "expires_in_minutes": round(left / 60, 1) if left is not None else None,
         }
 
 
@@ -176,14 +179,14 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
             "The session does not include a token.",
             hint="If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide).",
         )
-    exp = jwt_expiry(token)
     session = Session(
         uuid=uid,
         token=token,
         cookies=cookies,
         imported_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        expires_at=exp.isoformat() if exp else None,
     )
+    exp = session.expires
+    session.expires_at = exp.isoformat() if exp else None
     if session.is_expired:
         raise AuthExpired("The session you pasted has already expired.")
     return session
