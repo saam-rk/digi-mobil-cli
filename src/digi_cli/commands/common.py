@@ -251,7 +251,7 @@ def _find_contract(contracts: list[Contract], query: str, postpaid: bool) -> Con
     return found
 
 
-def not_postpaid(exc: DigiError) -> bool:
+def is_prepaid_reply(exc: DigiError) -> bool:
     """DIGI's answer for a contract that has no invoices because it is prepaid.
 
     A contract whose type DIGI does not send is asked for its latest invoice anyway; for a prepaid one that is

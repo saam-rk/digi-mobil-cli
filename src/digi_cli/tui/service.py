@@ -246,7 +246,7 @@ class DigiService:
             except DigiError as exc:
                 if is_fatal(exc):
                     raise
-                if not common.not_postpaid(exc):
+                if not common.is_prepaid_reply(exc):
                     warnings.append(f"Latest invoice of {ct.title}: {exc.message}")
                 continue
             if inv is not None:
