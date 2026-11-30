@@ -61,8 +61,8 @@ run `digi home` just to answer one thing.
   or the ID: they never match the wrong line. The `#` from `digi lines` counts every product,
   including fiber and TV; a selector that points to another kind of product fails with exit 2.
 - A selector that matches several lines fails with exit 2 and lists them in the message.
-- Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, `default_contract` is used if set, otherwise the first postpaid
-  contract. Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
+- Invoices belong to contracts: `-c CONTRACT` with the contract ID or number. Without it, `default_contract` is used if set
+  and postpaid, otherwise the first postpaid contract (check `contract` in the answer). Prepaid contracts have no invoices (exit 4); use `digi recharges` instead.
 
 ## Errors
 

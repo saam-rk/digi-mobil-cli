@@ -14,7 +14,9 @@ Global options, valid in any position (`digi --json usage` or `digi usage --json
 `LINE` can be the number (`612345678`, `612 345 678`, `+34…`), the alias (`"My mobile"`), the package ID
 or the `#` shown by `digi lines` (also with `--kind`, the `#` is the position in the full list). A selector that points
 to another kind of product (a fiber line for `digi usage`) fails with exit 2. If you omit it, `default_line`
-(`digi config`) is used when it is of the right kind, otherwise the first line of that kind.
+(`digi config`) is used when it is in the account and of the right kind, otherwise the first line of that kind.
+A saved `default_line` or `default_contract` that no longer matches never fails a command: it falls back, and in a
+terminal a note on stderr names the setting. Only a selector you type is strict.
 
 ---
 

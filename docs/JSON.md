@@ -101,7 +101,8 @@ Every product in the account: a mobile, a fiber connection, a landline, TV or st
 
 ### `digi usage [LINE]` → object · `digi usage --all` → array
 
-The answer to "how many GB do I have left?". Without `LINE` it uses `default_line` or the **first** mobile line.
+The answer to "how many GB do I have left?". Without `LINE` it uses `default_line` or the **first** mobile line
+(also when `default_line` is no longer in the account: `line` says which one was used).
 With `--all` it returns one object per mobile line, in the same order as `digi lines`.
 
 ```json
@@ -191,7 +192,7 @@ points to a product of another kind fails with exit 2: `digi usage 3` on a fiber
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `contract` | Contract | The contract queried (the configured `default_contract`, otherwise the first postpaid one) |
+| `contract` | Contract | The contract queried: the configured `default_contract` if it is a postpaid contract of the account, otherwise the first postpaid one |
 | `invoices` | [Invoice] | Newest first. `--status unpaid` keeps the pending ones |
 
 ### `digi invoices last` → object

@@ -527,7 +527,7 @@ class InvoicesSection(Section):
         ct = next((c for c in contracts if c.id == self.selected_contract), None)
         if ct is None:
             try:
-                ct = common.select_contract(self.service.contracts(), None, postpaid=True)
+                ct = common.select_contract(self.service.contracts(), None, postpaid=True, warn=False)
             except DigiError:
                 ct = contracts[0]
         invoices = self.service.invoices(ct)
@@ -797,6 +797,10 @@ class LinesSection(Section):
             summary.append("\n")
         if default:
             summary.append(f" Default line: {default}", style="muted")
+            problem = common.saved_line_problem(lines)
+            if problem is not None:
+                summary.append(f" · it {problem}, so the first line of each kind is used", style="warn")
+                summary.append("\n Change it with: digi config unset default_line", style="muted")
         self.body.update(summary if lines else empty_card("There are no lines in this account.", "Lines"))
         hint = Text(" ")
         hint.append(" enter ", style="badge.mobile")

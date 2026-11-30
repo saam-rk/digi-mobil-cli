@@ -477,3 +477,39 @@ def test_commands_that_exit_on_purpose_keep_their_exit_code(fake) -> None:
     assert r.exit_code == 3 and js(r) == {"logged_in": False}
     r = run("--json", "doctor")
     assert r.exit_code == 1 and any(c["status"] == "fail" for c in js(r))
+
+
+# -- saved defaults: what the person types is strict, a stale setting falls back ------------------------------
+
+
+def test_a_saved_default_line_that_is_gone_falls_back_with_a_note(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    config.save_settings({"default_line": "699999999"})
+    for args in (["usage"], ["services"], ["puk"]):
+        r = run("--json", *args)
+        assert r.exit_code == 0 and not r.stderr, (args, r.stderr)
+    assert js(run("--json", "usage"))["line"]["msisdn"] == "600000001"
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0
+    assert "saved default_line «699999999» is not in this account; using 600000001" in r.stderr
+    assert "digi config unset default_line" in r.stderr
+    assert run("--json", "usage", "699999999").exit_code == 4
+
+
+def test_a_saved_default_contract_that_cannot_bill_falls_back_with_a_note(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    config.save_settings({"default_contract": "500002"})  # the prepaid contract: it has no invoices
+    r = run("--json", "invoices", "list")
+    assert r.exit_code == 0 and not r.stderr
+    assert js(r)["contract"]["id"] == "500001"
+    r = run("--pretty", "--plain", "invoices", "list")
+    assert r.exit_code == 0 and "saved default_contract «500002» is a prepaid contract" in r.stderr
+
+    config.save_settings({"default_contract": "C-999999"})
+    r = run("--pretty", "--plain", "invoices", "last")
+    assert r.exit_code == 0 and "«C-999999» is not in this account" in r.stderr
+    assert run("--json", "invoices", "list", "--contract", "C-999999").exit_code == 4
+
+    config.save_settings({"default_contract": "C-500001"})
+    r = run("--pretty", "--plain", "invoices", "list")
+    assert r.exit_code == 0 and "default_contract" not in r.stderr

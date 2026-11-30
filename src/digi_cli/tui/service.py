@@ -177,7 +177,7 @@ class DigiService:
     def default_line(self, kinds: tuple[str, ...] = ("mobile",)) -> Line | None:
         lines = self.lines()
         try:
-            line = common.select_line(lines, None, kinds)
+            line = common.select_line(lines, None, kinds, warn=False)  # a note on stderr would land under the app
             if line.kind in kinds:
                 return line
         except (NotFound, UsageError):

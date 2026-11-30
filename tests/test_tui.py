@@ -305,6 +305,19 @@ def test_default_line_must_match_section_kind(fake, logged_in) -> None:
     assert mobile and mobile.kind == "mobile"
 
 
+def test_a_saved_default_line_that_is_gone_is_flagged_in_lines(fake, logged_in) -> None:
+    config.save_settings({"default_line": "699999999"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "5")
+        text = body(app, "lines")
+        assert "Default line: 699999999" in text and "it is not in this account" in text
+        await press(app, pilot, "6")
+        assert "600 000 001" in title(app, "line") or "Mi móvil" in title(app, "line")
+
+    run_app(scenario)
+
+
 def test_leaving_while_puk_is_loading_does_not_reveal_it(fake, logged_in) -> None:
     entered, release = threading.Event(), threading.Event()
 
