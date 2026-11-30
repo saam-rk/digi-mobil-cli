@@ -119,8 +119,8 @@ It waits for you to paste the session.
 
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
-> Because of that, it does not know when the session expires: the first `401` will tell you to sign in again. What
-> really expires is another cookie, `midigi_bearer`, after about 15 minutes (see *How long the session lasts*).
+> The CLI cannot read an expiry from that value. Another cookie, `midigi_bearer`, has a 15-minute lifetime in the
+> observed session (see *How long the session lasts*). A `401` tells you to sign in again.
 
 Other ways:
 
@@ -147,11 +147,10 @@ Observed on a real account (2026-11-30). The saved cookies were read offline, wi
 | `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), probably `httpOnly` | 15 minutes from sign-in |
 | `midigi_device` | JWT that seems to identify the device used to sign in (claims `uuid`, `code`, `iat`, `exp`) | 60 days |
 
-**A session saved by the CLI lasts 15 minutes from sign-in**, the life of `midigi_bearer`. Using it does not extend
-it: a request at minute 10 is accepted, and one at minute 20 is rejected whether or not the expired `midigi_bearer` is
-sent. The website seems to stay signed in past 15 minutes while you use it (its requests then carry no
-`midigi_bearer`), by a mechanism that was not identified. A tab left idle is signed out. A new sign-in does not end an
-older session.
+**The CLI tests are consistent with a 15-minute session**, the lifetime of `midigi_bearer`. A request at minute 10
+was accepted, and one at minute 20 was rejected whether or not the expired `midigi_bearer` was sent. The website
+seemed to stay signed in past 15 minutes during use (its requests then carried no `midigi_bearer`), by a mechanism
+that was not identified. An idle tab was signed out. A new sign-in did not end an older session.
 
 Known limits:
 

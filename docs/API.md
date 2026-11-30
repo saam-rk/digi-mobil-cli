@@ -69,11 +69,11 @@ The new REST endpoints (`/postpaid-mobiles/{id}`…) return the object directly 
 
 - **`midigi`** cookie on the `.digimobil.es` domain, holding a URL-encoded JSON: `{"uuid": "...", "token": "<token>", ...}`.
   The `token` is opaque (40 hexadecimal characters in the observed account), not a JWT.
-- Cookie lifetime: `2073600 s` (about 24 days). The server-side session may end earlier; since the token is not a
-  JWT there is no `exp` field to read, so the only signal is a `401`.
-- Observed on 2026-11-30: besides `midigi`, a session has `midigi_bearer` (a 15-minute JWT) and `midigi_device`
-  (a 60-day JWT). A session saved by the CLI lasts 15 minutes from sign-in, and using it
-  does not extend it (see *How long the session lasts* in `AUTHENTICATION.md`).
+- `midigi` cookie lifetime: `2073600 s` (about 24 days). This is not a server-side session lifetime, and the
+  opaque token itself has no `exp` claim.
+- Observed on 2026-11-30: besides `midigi`, the session had `midigi_bearer` (a 15-minute JWT) and `midigi_device`
+  (a 60-day JWT). The CLI's request succeeded at minute 10 and was rejected at minute 20 (see
+  *How long the session lasts* in `AUTHENTICATION.md`).
 - The `midigi` cookie alone is not enough: the other cookies of the domain must be sent too (see `AUTHENTICATION.md`).
 - `uuid` identifies the user and many endpoints require it as a parameter.
 

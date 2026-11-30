@@ -70,8 +70,7 @@ or a script. It is an option of this command only, not a global one: it wins ove
 `DIGI_OUTPUT`, and `--raw` does not apply to it. Errors keep the usual contract (stdout empty, JSON on stderr when
 it is not a terminal, same exit codes).
 
-- Comma-separated, with a header row, UTF-8 and `
-` line endings on every system (also on Windows).
+- Comma-separated, with a header row, UTF-8 and `\n` record separators on every system (also on Windows).
 - Fields are quoted only when needed (standard CSV, Python's `csv` module).
 - Columns, in this fixed order (new ones would only be added at the end):
 

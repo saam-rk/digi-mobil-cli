@@ -9,16 +9,16 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 
 - Adjust the normalizers with anonymized real responses (risk T8).
 - ~~Usage breakdown (`DATA`/`CALLS`/`SMS`, `NATIONAL`/`ROAMING`).~~ Done: `allowances` in `digi usage`.
-- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). **On hold: a session saved by
-  the CLI lasts 15 minutes from sign-in, and using it does not extend it** (see below).
+- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). **On hold: the observed
+  session was rejected after 15 minutes even after a successful CLI request** (see below).
 - ~~`--format csv` output for invoices.~~ Done: `digi invoices list --format csv` (not yet checked with a real
   postpaid account).
 
 ### Can `watch` keep the session alive? (investigated 2026-11-30)
 
-**Conclusion: for the CLI, a session lasts 15 minutes from sign-in, the life of the `midigi_bearer` cookie. Using it
-does not extend it, and there is nothing to call to renew it. The website seems to outlive those 15 minutes while in
-use, by a mechanism that was not identified.**
+**Conclusion: the CLI tests are consistent with a 15-minute session, the lifetime of the `midigi_bearer` cookie.
+A successful request did not extend the tested session; no renewal mechanism was identified. The website seems to
+outlive those 15 minutes while in use, but how it does so is not known.**
 
 What was checked:
 

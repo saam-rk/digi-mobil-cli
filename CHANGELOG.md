@@ -2,9 +2,8 @@
 
 ## Unreleased (experiment)
 
-- `digi invoices list --format csv` prints the invoices as CSV (header row, comma, UTF-8, `
-` line endings, ISO
-  dates, amounts as plain numbers such as `38.50`). Columns: `contract_id`, `id`, `date`, `amount_eur`, `status`,
+- `digi invoices list --format csv` prints the invoices as CSV (header row, comma, UTF-8, `\n` record separators,
+  ISO dates, amounts as plain numbers such as `38.50`). Columns: `contract_id`, `id`, `date`, `amount_eur`, `status`,
   `status_label`, `has_pdf`. It wins over `--json`/`--pretty`; errors are unchanged. Checked only with the
   synthetic fixtures: the real account tried so far is prepaid and has no invoices.
 
