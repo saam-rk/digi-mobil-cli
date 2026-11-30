@@ -1,0 +1,38 @@
+{
+  "data": {
+    "getTopupHistory": [
+      {
+        "msisdn": "600000009",
+        "value": "7.00",
+        "date": "2026-11-14 03:42",
+        "operator": "BancoWEB",
+        "number": "CODE00",
+        "localref": "00000000000000000000"
+      },
+      {
+        "msisdn": "600000009",
+        "value": "5.00",
+        "date": "2026-10-29 21:59",
+        "operator": "BancoWEB",
+        "number": "CODE01",
+        "localref": "00000000000000000001"
+      },
+      {
+        "msisdn": "600000009",
+        "value": "7.00",
+        "date": "2026-09-28 19:11",
+        "operator": "BancoWEB",
+        "number": "CODE02",
+        "localref": "00000000000000000002"
+      },
+      {
+        "msisdn": "600000009",
+        "value": "10.00",
+        "date": "2026-08-29 19:01",
+        "operator": "BancoWEB",
+        "number": "CODE03",
+        "localref": "00000000000000000003"
+      }
+    ]
+  }
+}

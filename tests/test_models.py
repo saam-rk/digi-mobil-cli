@@ -187,3 +187,60 @@ def test_prepaid_usage_ends_at_the_estimated_termination_date() -> None:
     postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
     u = parse_usage(data, postpaid, today=date(2026, 11, 29))
     assert (u.billing_end, u.days_left) == (None, None)
+
+
+# -- real responses ---------------------------------------------------------------
+# tests/fixtures/real/ holds responses captured from a real prepaid account, anonymized: ids, names and
+# the top-up channel are replaced, and every date is moved back 10 days.
+
+
+def real_line():
+    return parse_contracts(body("real/prepaid_contracts.json", "getUserContracts"))[0].lines[0]
+
+
+def test_real_prepaid_account_and_line() -> None:
+    acc = parse_account(body("real/prepaid_user_info.json", "getUserInfo"))
+    assert (acc.name, acc.last_name, acc.full_name) == (None, "APELLIDO EJEMPLO", "APELLIDO EJEMPLO")
+    [contract] = parse_contracts(body("real/prepaid_contracts.json", "getUserContracts"))
+    [line] = contract.lines
+    assert contract.is_prepaid is True and contract.number == "1000000009"
+    assert (line.id, line.kind, line.msisdn) == ("9201", "mobile", "600000009")
+    # Packages send the product name as a plain string under `product`.
+    assert line.product == "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove"
+
+
+def test_real_prepaid_usage_ends_with_the_active_bundle() -> None:
+    u = parse_usage(body("real/prepaid_mobile.json"), real_line(), today=date(2026, 11, 20))
+    assert [(b.kind, b.remaining_gb, b.total_gb) for b in u.buckets] == [
+        ("product", 50.0, 50.0),
+        ("accumulated", 13.2, 64.26),
+    ]
+    assert u.unlimited is False and u.balance_eur == 0.07
+    # estimatedTerminationDate was the capture day (2026-11-20 here), which gave 0 days left. The active
+    # bundle, bought with the 2026-11-14 top-up, ends on 2026-12-14.
+    assert (u.billing_start, u.billing_end, u.days_left) == (None, "2026-12-14", 24)
+
+
+def test_real_prepaid_services_and_118_envelope() -> None:
+    svcs = parse_services(
+        ("services", body("real/prepaid_services.json", "packageServicesStatus")),
+        ("callsto118", body("real/prepaid_calls118.json", "callsTo118NumberStatus")),
+    )
+    got = {s.key: (s.label, s.active) for s in svcs}
+    assert got == {
+        "callonhold": ("Call on hold", True),
+        "callforwarduncondition": ("Unconditional call forwarding", False),
+        "misscallnotification": ("Missed-call notification", True),
+        "voicemail": ("Voicemail", False),
+        "callsto118low": ("Calls to 118xx: low", True),
+        "callsto118medium": ("Calls to 118xx: medium", False),
+        "callsto118high": ("Calls to 118xx: high", False),
+    }
+
+
+def test_real_prepaid_topups_keep_the_channel() -> None:
+    rs = parse_recharges(body("real/prepaid_topup_history.json", "getTopupHistory"))
+    assert [(r.date, r.amount_eur, r.method) for r in rs][:2] == [
+        ("2026-11-14", 7.0, "BancoWEB"),
+        ("2026-10-29", 5.0, "BancoWEB"),
+    ]

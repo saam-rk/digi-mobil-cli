@@ -1,0 +1,53 @@
+{
+  "data": {
+    "getUserContracts": [
+      {
+        "id": "500009",
+        "clientId": "700009",
+        "contractNumber": "1000000009",
+        "isMerged": false,
+        "hasUnpaid": false,
+        "isBlockedByUnpaid": false,
+        "defaultPackageId": "9201",
+        "alias": null,
+        "titular": "",
+        "email": "user@example.com",
+        "phoneNumber": "",
+        "iban": "ES0000000000000000000000",
+        "billingAddress": "Calle Ejemplo, Nº 1, Pueblo, Provincia",
+        "localTax": "IVA",
+        "invoiceEmail": false,
+        "packages": [
+          {
+            "packageId": "9201",
+            "product": "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove",
+            "isPrepaid": true,
+            "packageType": 1,
+            "type": "2",
+            "alias": null,
+            "phoneNumber": "600000009",
+            "idSubscriber": "00000000-0000-0000-0000-000000000009"
+          }
+        ],
+        "startCycleDay": 6,
+        "endCycleDay": 5,
+        "startBillingPeriod": {
+          "year": "2026",
+          "month": "11",
+          "day": "06",
+          "hour": "00",
+          "minute": "00",
+          "second": "00"
+        },
+        "endBillingPeriod": {
+          "year": "2026",
+          "month": "12",
+          "day": "05",
+          "hour": "23",
+          "minute": "59",
+          "second": "59"
+        }
+      }
+    ]
+  }
+}
