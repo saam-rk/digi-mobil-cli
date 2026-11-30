@@ -358,7 +358,7 @@ class Allowance(Model):
     category: str  # as DIGI sends it: NATIONAL, ROAMING, FUV, ONNET, OFFNET, OFFNET_INT…
     label: str
     unlimited: bool
-    remaining: float | None  # None when unlimited
+    remaining: float | None  # None when unlimited or DIGI did not send a usable amount
     total: float | None
     used: float | None
     unit: str  # GB | min | SMS
@@ -442,7 +442,8 @@ def _allowance(
     """``{"initial": …, "current": …, "used": …, "unlimited": …}``; each amount carries its own unit."""
     if not isinstance(node, dict):
         return None
-    ini, cur, use = (node.get(k) if isinstance(node.get(k), dict) else {} for k in ("initial", "current", "used"))
+    parts = (node.get(key) for key in ("initial", "current", "used"))
+    ini, cur, use = (part if isinstance(part, dict) else {} for part in parts)
     unlimited = to_bool(node.get("unlimited")) is True
 
     def amount(part: dict[str, Any]) -> float | None:
@@ -456,14 +457,14 @@ def _allowance(
     if not unlimited and total is None:
         return None
     unit = "GB" if measure == "data" else str(ini.get("unit") or cur.get("unit") or "").strip().upper()
-    label = ALLOWANCE_LABELS.get((measure, category)) or f"{measure.capitalize()} · {category}"
+    label = ALLOWANCE_LABELS.get((measure, category.upper())) or f"{measure.capitalize()} · {category}"
     return Allowance(
         measure=measure,
         category=category,
         label=label,
         unlimited=unlimited,
         # An unlimited allowance comes with a placeholder amount (10000 minutes): it is not a real limit.
-        remaining=None if unlimited else round(remaining or 0.0, 3),
+        remaining=None if unlimited or remaining is None else round(remaining, 3),
         total=None if unlimited else round(total or 0.0, 3),
         used=None if used is None else round(used, 3),
         unit=ALLOWANCE_UNITS.get(unit) or unit or {"calls": "min", "sms": "SMS"}.get(measure, ""),
@@ -513,9 +514,9 @@ def _allowances(
             group = pick(bundle, *keys)
             if not isinstance(group, dict):
                 continue
-            for category, node in group.items():
-                category = str(category).upper()
-                if measure == "data" and category in shared:
+            for key, node in group.items():
+                category = str(key)
+                if measure == "data" and category.upper() in shared:
                     continue  # already taken from the gauge
                 a = _allowance(node, measure, category, name, end)
                 if a:
@@ -526,11 +527,14 @@ def _allowances(
 def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     if not isinstance(data, dict):
         raise ApiChanged("The mobile line detail is not an object.")
-    subscriber = data.get("subscriber") if isinstance(data.get("subscriber"), dict) else {}
-    gauge = subscriber.get("gauge") if isinstance(subscriber.get("gauge"), dict) else None
-    if gauge is None and "subscriber" not in data and "gauge" not in data:
+    raw_subscriber = data.get("subscriber")
+    subscriber = raw_subscriber if isinstance(raw_subscriber, dict) else {}
+    raw_gauge = subscriber.get("gauge")
+    if not isinstance(raw_gauge, dict) and "subscriber" not in data and "gauge" not in data:
         raise ApiChanged("The line detail does not include `subscriber.gauge`.")
-    gauge = gauge or (data.get("gauge") if isinstance(data.get("gauge"), dict) else {})
+    if not isinstance(raw_gauge, dict) or not raw_gauge:
+        raw_gauge = data.get("gauge")
+    gauge = raw_gauge if isinstance(raw_gauge, dict) else {}
 
     buckets = [
         b
@@ -546,8 +550,7 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
     end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
-    active = _active_bundle(subscriber)
-    bundle = active if line.is_prepaid else None
+    bundle = _active_bundle(subscriber) if line.is_prepaid else None
     if bundle:
         # A prepaid package is named after the SIM card ("Tarjetas de 10 Euro…"); the plan the user
         # bought (e.g. "50 GB + Ilimitadas", as Mi DIGI shows it) is the active bundle's.

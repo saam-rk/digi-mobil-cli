@@ -261,11 +261,11 @@ def test_usage_breakdown_edge_cases() -> None:
     bundle = data["subscriber"]["products"][0]
     # Without the gauge's roaming, each bundle's; `CALL` is read like `CALLS`; unknown categories are kept.
     del data["subscriber"]["gauge"]["roaming"]
-    bundle["CALL"] = {"ROAMING_X": dict(bundle.pop("CALLS")["OFFNET_INT"], category="ROAMING_X")}
+    bundle["CALL"] = {"Roaming_X": dict(bundle.pop("CALLS")["OFFNET_INT"], category="Roaming_X")}
     u = parse_usage(data, line, today=date(2026, 11, 20))
     roaming = [(a.bundle, a.remaining, a.total) for a in u.allowances if a.category == "ROAMING"]
     assert roaming == [("50 GB + Ilimitadas", 11.0, 11.26), ("25 GB +100 Minutos", 8.0, 8.0)]
-    assert next(a for a in u.allowances if a.category == "ROAMING_X").label == "Calls · ROAMING_X"
+    assert next(a for a in u.allowances if a.category == "Roaming_X").label == "Calls · Roaming_X"
 
     # A postpaid line without bundles only gets national data; an unlimited plan gets no "0 of 0".
     postpaid = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
@@ -273,6 +273,19 @@ def test_usage_breakdown_edge_cases() -> None:
     assert [(a.category, a.remaining, a.total) for a in u.allowances] == [("NATIONAL", 94.4, 121.0)]
     u = parse_usage(body("unlimited_mobile.json"), postpaid, today=date(2026, 11, 20))
     assert [(a.category, a.unlimited, a.total) for a in u.allowances] == [("NATIONAL", True, None)]
+
+
+def test_usage_breakdown_distinguishes_missing_remaining_from_zero() -> None:
+    data = body("real/prepaid_mobile.json")
+    sms = data["subscriber"]["products"][0]["SMS"]["OFFNET"]
+    del sms["current"]
+    u = parse_usage(data, real_line(), today=date(2026, 11, 20))
+    allowance = next(a for a in u.allowances if a.measure == "sms")
+    assert allowance.remaining is None and allowance.total == 1000
+
+    sms["current"] = {"amount": 0, "unit": "SMS"}
+    u = parse_usage(data, real_line(), today=date(2026, 11, 20))
+    assert next(a for a in u.allowances if a.measure == "sms").remaining == 0
 
 
 def test_real_prepaid_services_and_118_envelope() -> None:

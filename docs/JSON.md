@@ -168,12 +168,12 @@ Allowance:
 | `category` | string | DIGI's category, as it sends it. Seen so far: `NATIONAL`, `ROAMING` and `FUV` (low-speed data once the GB run out) for data; `ONNET` (to DIGI numbers), `OFFNET` (to other networks), `OFFNET_INT` (international) and `OFFNET_NAT_INT` (national and international together) for calls; `OFFNET` for SMS (Mi DIGI calls them "SMS a DIGI"). Other categories are passed through |
 | `label` | string | Readable name, e.g. `Roaming data`. Unknown categories get `Calls · CATEGORY` |
 | `unlimited` | bool | No limit. Then `remaining` and `total` are `null`: DIGI sends a placeholder amount (10000 minutes) that is not a real limit |
-| `remaining` | number \| null | What is left, in `unit` |
+| `remaining` | number \| null | What is left, in `unit`; `null` if unlimited or DIGI did not send a usable amount |
 | `total` | number \| null | Size of the allowance, in `unit` |
 | `used` | number \| null | What has been used, in `unit` (also on unlimited allowances) |
 | `unit` | string | `GB` for data (converted from MB when needed), `min` for calls, `SMS` for SMS |
-| `bundle` | string \| null | Name of the bundle it belongs to (e.g. `50 GB + Ilimitadas`). `null` for national and roaming data, which every bundle shares |
-| `bundle_end` | string \| null | Last day of that bundle (`endDate`). `null` when `bundle` is |
+| `bundle` | string \| null | Bundle name (e.g. `50 GB + Ilimitadas`); `null` if unknown or for data aggregated across bundles |
+| `bundle_end` | string \| null | Last day of that bundle (`endDate`); `null` if unknown or for data aggregated across bundles |
 
 Where each figure comes from:
 

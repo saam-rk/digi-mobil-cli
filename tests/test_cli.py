@@ -285,6 +285,19 @@ def test_pretty_usage_shows_the_breakdown(fake, logged_in) -> None:
     assert r.exit_code == 0 and "available" in r.stdout and "National data" not in r.stdout
 
 
+def test_pretty_usage_keeps_expirations_for_bundles_with_the_same_name(fake, logged_in) -> None:
+    real = load("real/prepaid_mobile.json")
+    for product in real["data"]["subscriber"]["products"]:
+        product["commercialInfo"]["tradeName"] = "Recurring plan"
+        product["endDate"]["year"] = "2099"
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json=real)
+    r = run("--pretty", "--plain", "usage", "5")
+    assert r.exit_code == 0, r.stderr
+    headings = [line for line in r.stdout.splitlines() if "Recurring plan" in line and "until" in line]
+    assert len(headings) == 2, r.stdout
+    assert "Dec 14, 2099" in headings[0] and "Nov 28, 2099" in headings[1]
+
+
 def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:
     r = run("--pretty", "--plain", "lines", "--kind", "mobile")
     assert r.exit_code == 0, r.stderr

@@ -364,12 +364,13 @@ def allowances_grid(allowances: list[Allowance]) -> Table:
     g = Table.grid(padding=(0, 2))
     g.add_column(style="label", no_wrap=True, min_width=10)
     g.add_column(no_wrap=True)
-    bundle: str | None = None
+    previous_bundle = (None, None)
     for a in allowances:
-        if a.bundle and a.bundle != bundle:
-            bundle = a.bundle
+        bundle = (a.bundle, a.bundle_end)
+        if bundle != previous_bundle and (a.bundle or a.bundle_end):
             until = f"until {fmt_date(a.bundle_end)}" if a.bundle_end else ""
-            g.add_row(Text(bundle, style="bold"), Text(until, style="muted"))
+            g.add_row(Text(a.bundle or "Bundle", style="bold"), Text(until, style="muted"))
+        previous_bundle = bundle
         value = Text()
         if a.unlimited:
             value.append("Unlimited", style="ok")
@@ -381,7 +382,7 @@ def allowances_grid(allowances: list[Allowance]) -> Table:
         else:
             value.append(fmt_num(a.remaining), style="bold")
             value.append(f" / {fmt_num(a.total)} {a.unit}", style="muted")
-        g.add_row(f"  {a.label}" if a.bundle else a.label, value)
+        g.add_row(Text(f"  {a.label}" if a.bundle or a.bundle_end else a.label), value)
     return g
 
 
