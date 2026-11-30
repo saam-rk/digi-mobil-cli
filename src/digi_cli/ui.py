@@ -650,18 +650,22 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
 
 
 def render_auth_status(console: Console, d: dict[str, Any]) -> None:
+    env = d.get("source") == "env"
     if not d.get("logged_in"):
+        rejected = d.get("verified") is False  # `--check` asked DIGI and it said no
         body = Group(
-            Text("No valid session", style="err"),
+            Text("DIGI did not accept the session" if rejected else "No valid session", style="err"),
             Text(""),
-            Text("→ digi auth login", style="digi.accent"),
+            Text("→ set a new DIGI_TOKEN" if env else "→ digi auth login", style="digi.accent"),
         )
         console.print(card(body, "Session"))
         return
-    # Offline: this only reads the saved session. Whether DIGI still accepts it is for `digi doctor` to say.
+    # Offline unless `--check`: without it this only reads the saved session, so it does not claim DIGI accepts it.
     days = d.get("expires_in_days")
-    origin = "saved session" if d.get("source") == "file" else "session from DIGI_TOKEN"
-    status = Text.assemble(("● ", "ok"), (origin, "ok"), (" · not checked with DIGI", "muted"))
+    verified = d.get("verified") is True
+    origin = "session from DIGI_TOKEN" if env else "saved session"
+    checked = (" · DIGI accepts it", "ok") if verified else (" · not checked with DIGI", "muted")
+    status = Text.assemble(("● ", "ok"), (origin, "ok"), checked)
     if days is None:
         expires = Text("unknown (DIGI's token does not say)", style="muted")
     else:
@@ -675,8 +679,10 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         ("Token", d.get("token")),
         ("Cookies", ", ".join(d.get("cookies") or []) or None),
         ("Imported", d.get("imported_at")),
-        ("Check", Text.assemble(("digi doctor", "digi.accent"), (" asks DIGI whether it still works", "muted"))),
     ]
+    if not verified:
+        ask = Text.assemble(("digi auth status --check", "digi.accent"), (" asks DIGI if it still works", "muted"))
+        rows.append(("Check", ask))
     console.print(card(kv_grid(rows), "Mi DIGI session", "the token is never shown in full"))
 
 

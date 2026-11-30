@@ -31,6 +31,7 @@ run `digi home` just to answer one thing.
 | Notifications | `digi notifications -n 10 -j` | `[].title`, `date`, `read` |
 | Overview of everything | `digi home -j` | `usage[]`, `last_invoices[]`, `warnings[]` |
 | Is a session configured? (offline; cannot verify server validity) | `digi auth status -j` | `logged_in`, `expires_in_days` |
+| Does DIGI still accept the session? (one real request: ask once, do not poll) | `digi auth status --check -j` | `logged_in`, `verified` |
 | Something is wrong | `digi doctor -j` | `[].status` = `fail` |
 
 ## Reading the usage answer
@@ -69,8 +70,9 @@ run `digi home` just to answer one thing.
 Command errors print nothing on stdout, exit non-zero and put `error.code`, `error.message`, `error.exit_code`
 and sometimes `error.hint` on stderr as JSON. Relay the message and any hint. Invalid flags, missing arguments
 and invalid option values can instead produce plain usage text on stderr (exit 2).
-Two exceptions answer on stdout: `digi auth status` exits 3 with `{"logged_in": false}` when there is no valid
-session, and `digi doctor` exits 1 with its checks when one fails (look for `status: "fail"`).
+Two exceptions answer on stdout: `digi auth status` exits 3 with `logged_in: false` when there is no valid
+session (with `--check`, also when DIGI rejects it), and `digi doctor` exits 1 with its checks when one fails
+(look for `status: "fail"`).
 
 | Exit | Meaning | What to do |
 |-----:|---------|------------|

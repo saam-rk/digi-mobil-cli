@@ -198,6 +198,7 @@ not push further.
 
 ```bash
 digi auth status     # offline: masked uuid and token (expiry only if the token is a JWT)
+digi auth status --check   # also asks DIGI whether it still accepts the session (one request)
 digi auth logout     # deletes session.json
 ```
 

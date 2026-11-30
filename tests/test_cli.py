@@ -548,7 +548,7 @@ def test_an_opaque_token_is_reported_as_saved_and_unchecked(fake, monkeypatch) -
     r = run("--pretty", "--plain", "auth", "status")
     assert r.exit_code == 0
     assert "saved session · not checked with DIGI" in r.stdout and "active" not in r.stdout
-    assert "unknown (DIGI's token does not say)" in r.stdout and "digi doctor" in r.stdout
+    assert "unknown (DIGI's token does not say)" in r.stdout and "digi auth status --check" in r.stdout
 
 
 def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) -> None:
@@ -558,6 +558,66 @@ def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) 
     monkeypatch.setenv("DIGI_UUID", UUID)
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
     assert row["status"] == "warn" and "expires in 0.0 days" in row["detail"]
+
+
+# -- auth status --check: one request, and only a rejection is a verdict about the session --------------------
+
+
+def test_auth_status_check_asks_digi_once(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 0 and "verified" not in js(r) and fake.calls == []
+
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 0, r.stderr
+    data = js(r)
+    assert data["logged_in"] is True and data["verified"] is True
+    assert fake.paths() == ["/v2/getUserInfo"]
+
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert r.exit_code == 0 and "DIGI accepts it" in r.stdout
+    assert "not checked" not in r.stdout and "--check" not in r.stdout
+
+
+def test_auth_status_check_reports_a_rejected_session_on_stdout(fake) -> None:
+    from conftest import make_jwt
+    from digi_cli import session
+
+    session.save(session.parse_import(midigi_cookie(make_jwt())))
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(401, json={"_error": {"message": 401}})
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and '"error"' not in r.stderr
+    data = js(r)
+    assert data["logged_in"] is False and data["verified"] is False and data["source"] == "file"
+    assert config.session_path().exists()  # reporting is all it does
+
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert r.exit_code == 3
+    assert "DIGI did not accept the session" in r.stdout and "digi auth login" in r.stdout
+
+
+def test_auth_status_check_that_cannot_ask_digi_fails_with_that_error(fake, logged_in) -> None:
+    # An outage or a block says nothing about the session: no verdict on stdout, the error's own exit code.
+    for status, code, exit_code in ((500, "upstream", 5), (403, "blocked", 8)):
+        fake.overrides["/v2/getUserInfo"] = lambda req, status=status: httpx.Response(status, json={})
+        r = run("--json", "auth", "status", "--check")
+        assert r.exit_code == exit_code and not r.stdout
+        assert json.loads(r.stderr)["error"]["code"] == code
+
+
+def test_auth_status_check_asks_nothing_without_a_live_session(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and js(r) == {"logged_in": False}
+
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=-60))
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and js(r)["logged_in"] is False and "verified" not in js(r)
+    assert fake.calls == []
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert "No valid session" in r.stdout and "set a new DIGI_TOKEN" in r.stdout
 
 
 def test_the_latest_invoice_card_suggests_a_command_that_works(fake, logged_in, tmp_path: Path, monkeypatch) -> None:

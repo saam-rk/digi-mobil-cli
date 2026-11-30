@@ -24,7 +24,7 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 
 For errors raised by a command, stdout is empty, the exit code is non-zero and stderr carries one JSON line.
 Argument-parser errors (such as unknown options or out-of-range values) instead print usage text on stderr (exit 2). Two exceptions report
-through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_in": false}`) and `digi doctor`
+through stdout and the exit code instead: `digi auth status` (exit 3, `logged_in: false`) and `digi doctor`
 (exit 1, its list of checks).
 
 ```json
@@ -278,9 +278,14 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
 A successful offline check does not prove DIGI will accept the token or cookies.
 
+`--check` makes one request to DIGI when there is a session that has not expired. If DIGI rejects it, the
+answer stays on stdout (`logged_in: false`, `verified: false`, exit 3). If DIGI cannot be asked (network, block,
+outage), stdout is empty and stderr carries that error with its own exit code: it says nothing about the session.
+
 | Field | Type | Meaning |
 |-------|------|---------|
-| `logged_in` | bool | There is a session and it is not known to have expired. Not checked with DIGI: `digi doctor` does that (its `Connection` check) |
+| `logged_in` | bool | There is a session and it is not known to have expired. Not checked with DIGI unless `--check` |
+| `verified` | bool | Only with `--check`, when DIGI was asked: `true` if it accepted the session, `false` if it rejected it. Absent when nothing was asked (no session, or already expired). Not the same as `verified` in `auth login`, where `false` means not checked; branch on `logged_in` or the exit code |
 | `source` | string | `file` (saved by `auth login`) or `env` (`DIGI_TOKEN`) |
 | `uuid` | string | Masked user uuid |
 | `token` | string \| null | Masked token |
@@ -289,7 +294,7 @@ A successful offline check does not prove DIGI will accept the token or cookies.
 | `expires_at` | string \| null | Expiry, only known when the token is a JWT |
 | `expires_in_days` | number \| null | Days until `expires_at` |
 
-Without a session it prints only `{"logged_in": false}`.
+Without a session it prints only `{"logged_in": false}`, with or without `--check`.
 
 ### `digi doctor` → array
 

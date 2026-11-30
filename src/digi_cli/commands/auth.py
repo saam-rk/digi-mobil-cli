@@ -12,7 +12,7 @@ from rich.text import Text
 
 from digi_cli import browser, config, login, output, session
 from digi_cli.commands.common import guard
-from digi_cli.errors import NotAuthenticated, UsageError
+from digi_cli.errors import AuthExpired, NotAuthenticated, UsageError
 from digi_cli.ui import card, render_auth_status
 
 app = typer.Typer(help="Mi DIGI session: browser sign-in, import, status and logout.", no_args_is_help=True)
@@ -202,14 +202,28 @@ def import_(
 
 @app.command("status")
 @guard
-def status() -> None:
-    """Session status without connecting (expiry only known if the token is a JWT). Exits with 3 if not valid."""
+def status(
+    check: bool = typer.Option(False, "--check", help="Also ask DIGI whether it accepts the session (one request)."),
+) -> None:
+    """Session status, offline unless --check (expiry only known if the token is a JWT). Exits with 3 if not valid.
+
+    With --check, a session DIGI rejects is reported like an expired one; if DIGI cannot be asked (network,
+    block, outage) it fails with that error instead.
+    """
     sess = session.load(required=False)
     if sess is None:
         data = {"logged_in": False}
         output.emit(data, render_auth_status)
         raise typer.Exit(NotAuthenticated.exit_code)
     data = sess.public_dict()
+    if check and data["logged_in"]:  # one known to have expired is not worth a request
+        try:
+            with output.working("Checking the session with DIGI…"):
+                _verify(sess)
+        except AuthExpired:
+            data |= {"logged_in": False, "verified": False}
+        else:
+            data["verified"] = True
     output.emit(data, render_auth_status)
     if not data["logged_in"]:
         raise typer.Exit(3)
