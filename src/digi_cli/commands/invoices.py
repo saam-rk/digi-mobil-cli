@@ -15,7 +15,10 @@ from digi_cli.i18n import tr
 from digi_cli.models import Invoice, parse_estimated, parse_invoice, parse_invoices
 from digi_cli.ui import render_estimated, render_invoice, render_invoices
 
-app = typer.Typer(help="Invoices: list, latest, next (estimated) and download the PDF.", no_args_is_help=True)
+app = typer.Typer(
+    help="Invoices: list, latest, next (estimated) and download the PDF. Not checked with a real postpaid account yet.",
+    no_args_is_help=True,
+)
 
 CONTRACT_OPT = typer.Option(None, "--contract", "-c", help="Contract ID, number, alias or #.")
 

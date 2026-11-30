@@ -844,8 +844,9 @@ MESSAGES: dict[str, str] = {
     ),
     "Number, alias, ID or # (see `digi lines`).": "Número, alias, ID o # (mira `digi lines`).",
     "All mobile lines.": "Todas las líneas móviles.",
-    "Invoices: list, latest, next (estimated) and download the PDF.": (
-        "Facturas: lista, última, próxima (estimada) y descarga del PDF."
+    "Invoices: list, latest, next (estimated) and download the PDF. Not checked with a real postpaid account yet.": (
+        "Facturas: lista, última, próxima (estimada) y descarga del PDF. Aún sin comprobar con una cuenta de "
+        "contrato real."
     ),
     "Invoice history of the contract.": "Historial de facturas del contrato.",
     "Contract ID, number, alias or #.": "ID, número, alias o # del contrato.",
@@ -855,6 +856,9 @@ MESSAGES: dict[str, str] = {
         "auto (bonito en una terminal, JSON si no) o csv (gana a --json/--pretty)."
     ),
     "The latest issued invoice.": "La última factura emitida.",
+    "Not checked with a real postpaid account yet: if something looks wrong, open an issue.": (
+        "Aún sin comprobar con una cuenta de contrato real: si ves algo raro, abre un issue."
+    ),
     "Estimate of the next invoice.": "Estimación de la próxima factura.",
     "Download the PDF of an invoice (the latest one if you give no ID).": (
         "Descarga el PDF de una factura (la última si no das ningún ID)."
