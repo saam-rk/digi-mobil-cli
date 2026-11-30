@@ -2,6 +2,11 @@
 
 ## Unreleased (experiment)
 
+- Checked by hand on a real prepaid account: `me`, `contracts`, `lines`, `notifications`, `services`, `puk` and
+  `doctor` (exit 0). `fiber` was tried on an account without fiber; the CLI reports `not_found` (exit 4) when
+  there is no fiber line. Still unchecked: postpaid invoices, `fiber` with fiber, sign-in on macOS and Linux,
+  and the whole flow over SSH.
+
 - Errors outside DIGI keep the JSON error contract: a file that cannot be written or an unexpected bug gives an
   `error` line (exit 1) instead of a traceback, without the exception text (`--verbose` prints the traceback).
   `invoices download -o FILE` is a usage error (exit 2), and an invalid `DIGI_WIDTH` is ignored.
