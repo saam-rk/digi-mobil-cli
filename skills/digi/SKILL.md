@@ -31,7 +31,7 @@ run `digi home` just to answer one thing.
 | Fiber speed, router, Wi-Fi name | `digi fiber -j` | `speed`, `router_model`, `wifi_ssid` |
 | Notifications | `digi notifications -n 10 -j` | `[].title`, `date`, `read` |
 | Overview of everything | `digi home -j` | `usage[]`, `last_invoices[]`, `warnings[]` |
-| Is a session configured? (offline; cannot verify server validity) | `digi auth status -j` | `logged_in`, `expires_in_days` |
+| Is a session configured? (offline; cannot verify server validity) | `digi auth status -j` | `logged_in`, `expires_in_minutes` |
 | Does DIGI still accept the session? (one real request: ask once, do not poll) | `digi auth status --check -j` | `logged_in`, `verified` |
 | Something is wrong | `digi doctor -j` | `[].status` = `fail` |
 
