@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -85,15 +86,27 @@ def line_label(ln: Line) -> str:
     return f"{ident} · {name}" if name else ident
 
 
-def error_card(exc: DigiError) -> Panel:
+def error_card(exc: DigiError, retry_at: datetime | None = None) -> Panel:
+    """``retry_at``: when DIGI said it can be asked again, for a block (exit 8) with a ``Retry-After``."""
     body = Text()
     body.append(exc.message, style="bold")
     if exc.hint and exc.exit_code != 3:
         body.append("\n\n→ ", style="digi.accent")
         body.append(exc.hint)
-    body.append("\n\nPress ", style="muted")
-    body.append("r", style="digi.accent")
-    body.append(" to try again.", style="muted")
+    if exc.exit_code == 8:
+        # The app never retries on its own; the person may, once DIGI's wait is over.
+        if retry_at is not None:
+            body.append(f"\n\nDIGI can be asked again at {retry_at:%H:%M}; ", style="muted")
+            body.append("r", style="digi.accent")
+            body.append(" does nothing until then.", style="muted")
+        else:
+            body.append("\n\nWhen you have waited, press ", style="muted")
+            body.append("r", style="digi.accent")
+            body.append(" to try again.", style="muted")
+    else:
+        body.append("\n\nPress ", style="muted")
+        body.append("r", style="digi.accent")
+        body.append(" to try again.", style="muted")
     return Panel(
         body,
         title=Text(f" ✗ {exc.code} ", style="badge.err"),
@@ -334,8 +347,9 @@ class Section(Vertical):
             dt.display = False
         for hint in self.query(".hint"):
             hint.display = False
+        retry_at = self.service.retry_at() if exc.exit_code == 8 else None
         with contextlib.suppress(Exception):
-            self.body.update(error_card(exc))
+            self.body.update(error_card(exc, retry_at))
 
     def on_resize(self) -> None:
         if self.data is not None and not self.loading:
@@ -527,7 +541,7 @@ class InvoicesSection(Section):
         ct = next((c for c in contracts if c.id == self.selected_contract), None)
         if ct is None:
             try:
-                ct = common.select_contract(self.service.contracts(), None, postpaid=True)
+                ct = common.select_contract(self.service.contracts(), None, postpaid=True, warn=False)
             except DigiError:
                 ct = contracts[0]
         invoices = self.service.invoices(ct)
@@ -797,6 +811,10 @@ class LinesSection(Section):
             summary.append("\n")
         if default:
             summary.append(f" Default line: {default}", style="muted")
+            problem = common.saved_line_problem(lines)
+            if problem is not None:
+                summary.append(f" · it {problem}, so the first line of each kind is used", style="warn")
+                summary.append("\n Remove it with: digi config unset default_line", style="muted")
         self.body.update(summary if lines else empty_card("There are no lines in this account.", "Lines"))
         hint = Text(" ")
         hint.append(" enter ", style="badge.mobile")
@@ -1094,8 +1112,14 @@ class AccountSection(Section):
                 expires = Text.assemble(
                     bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_num(days, 1)} days"
                 )
+            if not s.get("logged_in"):
+                state = Text("● expired", style="err")
+            elif acc is not None:  # DIGI answered with this session
+                state = Text("● active", style="ok")
+            else:  # DIGI could not be asked: say no more than what is saved
+                state = Text.assemble(("● saved", "ok"), (" · not confirmed by DIGI", "muted"))
             srows: list[tuple[str, Any]] = [
-                ("Status", Text("● active", style="ok") if s.get("logged_in") else Text("● expired", style="err")),
+                ("Status", state),
                 ("Expires", expires),
                 ("Source", "DIGI_TOKEN environment variable" if d["source"] == "env" else "saved on this computer"),
                 ("Token", s.get("token")),

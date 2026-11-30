@@ -35,6 +35,7 @@ COMMANDS = [
     ["notifications"],
     ["doctor"],
     ["auth", "status"],
+    ["auth", "status", "--check"],
     ["config", "show"],
     ["version"],
     [],

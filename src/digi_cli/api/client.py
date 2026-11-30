@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 import time
 from collections.abc import Callable
@@ -201,16 +202,16 @@ class DigiClient:
         code = _error_code(body)
         if code is not None and code in ERROR_CODES:
             name, exc_cls = ERROR_CODES[code]
-            raise exc_cls(MESSAGES.get(name, f"DIGI returned error {name}."), details={"code": code, "name": name})
+            message = MESSAGES.get(name, f"DIGI returned error {name}.")
+            details: dict[str, Any] = {"code": code, "name": name}
+            if exc_cls is Blocked:
+                raise _blocked(resp, message, details)
+            raise exc_cls(message, details=details)
         if status == 401:
             raise AuthExpired()
         if status in (403, 429):
-            retry = _retry_after(resp)
-            details: dict[str, Any] = {"status": status}
-            if retry:
-                details["retry_after_s"] = retry
             kind = "rate-limited the requests" if status == 429 else "rejected the request (403)"
-            raise Blocked(f"DIGI {kind}.", details=details)
+            raise _blocked(resp, f"DIGI {kind}.", {"status": status})
         if status == 404:
             raise NotFound("DIGI cannot find that resource (404).", details={"status": status})
         detail = {"status": status}
@@ -312,12 +313,29 @@ def _error_code(body: Any) -> int | None:
     return None
 
 
+def _blocked(resp: httpx.Response, message: str, details: dict[str, Any]) -> Blocked:
+    retry = _retry_after(resp)
+    if retry is not None:
+        details["retry_after_s"] = retry
+        message = f"{message.removesuffix('.')} and asked to wait {fmt_wait(retry)}."
+    return Blocked(message, details=details)
+
+
 def _retry_after(resp: httpx.Response) -> float | None:
-    value = resp.headers.get("retry-after")
     try:
-        return float(value) if value else None
+        seconds = float(resp.headers.get("retry-after", ""))
     except ValueError:
         return None
+    return seconds if math.isfinite(seconds) and seconds > 0 else None
+
+
+def fmt_wait(seconds: float) -> str:
+    """A ``Retry-After`` for people: ``45 s``, ``10 min``, ``2 h``."""
+    if seconds < 90:
+        return f"{max(round(seconds), 1)} s"
+    if seconds < 90 * 60:
+        return f"{round(seconds / 60)} min"
+    return f"{seconds / 3600:.1f}".removesuffix(".0") + " h"
 
 
 def debug_logger(stream: Any = None) -> Callable[[str], None]:

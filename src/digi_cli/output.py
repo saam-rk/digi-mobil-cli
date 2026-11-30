@@ -64,8 +64,12 @@ def _make_console(stderr: bool = False) -> Console:
         kwargs.update(no_color=True, color_system=None, emoji=False)
     elif STATE.forced_pretty and not stderr:
         kwargs.update(force_terminal=True, color_system="truecolor")
-    if os.environ.get("DIGI_WIDTH"):
-        kwargs["width"] = int(os.environ["DIGI_WIDTH"])
+    width = os.environ.get("DIGI_WIDTH", "").strip()
+    # Bound the override so a mistyped width cannot break Rich or generate enormous padding.
+    if width.isdecimal() and 1 <= len(width) <= 4:
+        columns = int(width)
+        if columns > 0:
+            kwargs["width"] = columns
     return Console(**kwargs)
 
 
@@ -84,8 +88,9 @@ def err_console() -> Console:
 
 
 def to_jsonable(obj: Any, include_raw: bool = False) -> Any:
-    if hasattr(obj, "to_dict") and is_dataclass(obj):
-        return obj.to_dict(include_raw)
+    to_dict = getattr(obj, "to_dict", None)
+    if callable(to_dict) and is_dataclass(obj):
+        return to_dict(include_raw)
     if is_dataclass(obj) and not isinstance(obj, type):
         from dataclasses import asdict
 

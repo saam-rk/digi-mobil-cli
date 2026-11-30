@@ -135,7 +135,7 @@ class DigiApp(App[None]):
         else:
             info = sess.public_dict()
             t.append("● ", style="ok")
-            t.append("session active", style="muted")
+            t.append("session saved", style="muted")  # not "active": nothing here asks DIGI
             days = info.get("expires_in_days")
             if days is not None:
                 t.append(f"\n  expires in {days:g} days", style="muted")
@@ -193,7 +193,12 @@ class DigiApp(App[None]):
             # Holding r must not queue a pile of requests against the account.
             self.notify("Still loading…", timeout=1.5)
             return
-        self.service.clear_cache()
+        if not self.service.clear_cache():
+            # DIGI said how long to wait (Retry-After): asking earlier would only prolong the block.
+            at = self.service.retry_at()
+            message = f"DIGI asked to wait: try again at {at:%H:%M}." if at else "DIGI asked to wait before retrying."
+            self.notify(message, severity="warning", timeout=4)
+            return
         for section in self.sections.values():
             section.stale = True
         current.reload()

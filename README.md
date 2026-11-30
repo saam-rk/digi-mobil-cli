@@ -73,7 +73,7 @@ use with the keyboard or the mouse. If you have no session yet, it opens on the 
 | `1` … `9` | Go to a section (the numbers are in the menu) |
 | `↑` `↓` `enter` | Move and open in the menu, the tables and the lists |
 | `tab` / `esc` | Move between the menu and the content / back to the menu |
-| `r` | Refresh: ask DIGI again (nothing refreshes by itself) |
+| `r` | Refresh: ask DIGI again (nothing refreshes by itself; if DIGI asked to wait, not before then) |
 | `d` / `o` | Invoices: download the selected PDF / open the last one |
 | `p` | Services & PUK: show or hide the PUK |
 | `ctrl+p` | Command palette: every action, searchable |

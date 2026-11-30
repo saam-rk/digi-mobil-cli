@@ -490,7 +490,8 @@ def render_invoice(console: Console, data: dict[str, Any]) -> None:
         ("Invoice", inv.id),
         ("Amount", Text(fmt_eur(inv.amount_eur), style="digi.accent")),
         ("Status", invoice_status(inv)),
-        ("PDF", "available · digi invoices download --last" if inv.has_pdf else None),
+        # Without an ID, `invoices download` takes the latest invoice of the contract: this one.
+        ("PDF", f"available · digi invoices download -c {data['contract'].id}" if inv.has_pdf else None),
     ]
     if inv.detail_urls:
         rows.append(("Usage breakdown", f"{len(inv.detail_urls)} PDF · --details"))
@@ -649,26 +650,39 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
 
 
 def render_auth_status(console: Console, d: dict[str, Any]) -> None:
+    env = d.get("source") == "env"
     if not d.get("logged_in"):
+        rejected = d.get("verified") is False  # `--check` asked DIGI and it said no
         body = Group(
-            Text("No valid session", style="err"),
+            Text("DIGI did not accept the session" if rejected else "No valid session", style="err"),
             Text(""),
-            Text("→ digi auth login", style="digi.accent"),
+            Text("→ set a new DIGI_TOKEN" if env else "→ digi auth login", style="digi.accent"),
         )
         console.print(card(body, "Session"))
         return
+    # Offline unless `--check`: without it this only reads the saved session, so it does not claim DIGI accepts it.
     days = d.get("expires_in_days")
-    frac = min(max((days or 0) / 24, 0), 1)
-    stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+    verified = d.get("verified") is True
+    origin = "session from DIGI_TOKEN" if env else "saved session"
+    checked = (" · DIGI accepts it", "ok") if verified else (" · not checked with DIGI", "muted")
+    status = Text.assemble(("● ", "ok"), (origin, "ok"), checked)
+    if days is None:
+        expires = Text("unknown (DIGI's token does not say)", style="muted")
+    else:
+        stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+        expires = Text.assemble(bar(min(max(days / 24, 0), 1), stops, 20), f"  {fmt_num(days, 1)} days")
     rows = [
-        ("Status", Text("● session active", style="ok")),
-        ("Expires", Text.assemble(bar(frac, stops, 20), f"  {fmt_num(days, 1)} days", style="")),
+        ("Status", status),
+        ("Expires", expires),
         ("Source", d.get("source")),
         ("uuid", d.get("uuid")),
         ("Token", d.get("token")),
         ("Cookies", ", ".join(d.get("cookies") or []) or None),
         ("Imported", d.get("imported_at")),
     ]
+    if not verified:
+        ask = Text.assemble(("digi auth status --check", "digi.accent"), (" asks DIGI if it still works", "muted"))
+        rows.append(("Check", ask))
     console.print(card(kv_grid(rows), "Mi DIGI session", "the token is never shown in full"))
 
 

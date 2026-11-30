@@ -2,6 +2,24 @@
 
 ## Unreleased (experiment)
 
+- Errors outside DIGI keep the JSON error contract: a file that cannot be written or an unexpected bug gives an
+  `error` line (exit 1) instead of a traceback, without the exception text (`--verbose` prints the traceback).
+  `invoices download -o FILE` is a usage error (exit 2), and an invalid `DIGI_WIDTH` is ignored.
+- A saved `default_line` that is no longer in the account, or a `default_contract` that is missing or prepaid
+  when invoices are wanted, falls back to the first eligible line or contract instead of failing (exit 4), as the
+  app already did. In a terminal a note on stderr names the setting; JSON is unchanged. Selectors typed on the
+  command line stay strict. The app's Lines section flags a stale `default_line`.
+- `auth status` and the app's sidebar say the session is saved, not active, since nothing offline asks DIGI; the
+  app's Account section says active only when DIGI answered.
+  `auth status --check` asks DIGI with one request and gains `verified`; a rejected session exits 3 on stdout, and
+  a check that cannot reach DIGI fails with that error.
+  With DIGI's opaque token, the expiry shows as unknown and `doctor` no longer prints "expires in None days".
+  `doctor` now warns when a JWT session ends within hours.
+- The latest-invoice card suggests `digi invoices download -c CONTRACT` instead of an option that does not exist.
+- `digi home` and the app's Home warn when the latest invoice cannot be read, instead of dropping it silently.
+- A block with `Retry-After` says how long DIGI asked to wait. In the app, `r` does nothing until then, and the
+  blocked card shows when DIGI can be asked again instead of inviting an immediate retry.
+
 - Sign in with a browser window: `digi auth login` and **Sign in with browser** in the app ask for consent, open
   Mi DIGI in a separate Chrome/Edge/Chromium/Brave window with a new temporary profile, wait while you sign in
   there (2FA and captcha included), verify the session with DIGI, save it and delete the profile. No DevTools or

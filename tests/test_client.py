@@ -53,6 +53,28 @@ def test_error_mapping(status, body, exc) -> None:
         c.contracts()
 
 
+@pytest.mark.parametrize("header", ["nan", "inf", "-1"])
+def test_invalid_retry_after_does_not_corrupt_a_block(header: str) -> None:
+    with (
+        client_with(lambda r: httpx.Response(429, headers={"retry-after": header})) as c,
+        pytest.raises(Blocked) as caught,
+    ):
+        c.contracts()
+    assert "retry_after_s" not in caught.value.details
+    assert "asked to wait" not in caught.value.message
+
+
+def test_retry_after_is_preserved_for_captcha() -> None:
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, headers={"retry-after": "600"}, json={"_error": {"message": 9000}})
+
+    with client_with(handler) as c, pytest.raises(Blocked) as caught:
+        c.contracts()
+    assert caught.value.details["name"] == "CAPTCHAEXCEPTION"
+    assert caught.value.details["retry_after_s"] == 600
+    assert "asked to wait 10 min" in caught.value.message
+
+
 def test_retries_only_transient_get() -> None:
     calls = []
 
@@ -134,3 +156,12 @@ def test_redaction_helpers() -> None:
 )
 def test_blocklist(path, blocked) -> None:
     assert ep.is_blocked(path) is blocked
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"), [(0.2, "1 s"), (45, "45 s"), (600, "10 min"), (5400, "1.5 h"), (7200, "2 h")]
+)
+def test_fmt_wait(seconds: float, text: str) -> None:
+    from digi_cli.api.client import fmt_wait
+
+    assert fmt_wait(seconds) == text

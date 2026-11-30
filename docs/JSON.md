@@ -24,7 +24,7 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 
 For errors raised by a command, stdout is empty, the exit code is non-zero and stderr carries one JSON line.
 Argument-parser errors (such as unknown options or out-of-range values) instead print usage text on stderr (exit 2). Two exceptions report
-through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_in": false}`) and `digi doctor`
+through stdout and the exit code instead: `digi auth status` (exit 3, `logged_in: false`) and `digi doctor`
 (exit 1, its list of checks).
 
 ```json
@@ -50,7 +50,7 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 | 5 | `upstream` | DIGI returned an error. Try later |
 | 6 | `network` | No connection, DNS or timeout |
 | 7 | `api_changed` | DIGI's response has an unexpected shape |
-| 8 | `blocked` | 403, 429 or captcha. Stop: do not retry |
+| 8 | `blocked` | 403, 429 or captcha. Stop: do not retry. `details.retry_after_s`, when present, is how long DIGI asked to wait (seconds) |
 | 130 | `cancelled` | `auth login`: the person closed the window or pressed Ctrl+C. The saved session is unchanged |
 
 ## Shared objects
@@ -101,7 +101,8 @@ Every product in the account: a mobile, a fiber connection, a landline, TV or st
 
 ### `digi usage [LINE]` → object · `digi usage --all` → array
 
-The answer to "how many GB do I have left?". Without `LINE` it uses `default_line` or the **first** mobile line.
+The answer to "how many GB do I have left?". Without `LINE` it uses `default_line` or the **first** mobile line
+(also when `default_line` is no longer in the account: `line` says which one was used).
 With `--all` it returns one object per mobile line, in the same order as `digi lines`.
 
 ```json
@@ -191,7 +192,7 @@ points to a product of another kind fails with exit 2: `digi usage 3` on a fiber
 
 | Field | Type | Meaning |
 |-------|------|---------|
-| `contract` | Contract | The contract queried (the configured `default_contract`, otherwise the first postpaid one) |
+| `contract` | Contract | The contract queried: the configured `default_contract` if it is a postpaid contract of the account, otherwise the first postpaid one |
 | `invoices` | [Invoice] | Newest first. `--status unpaid` keeps the pending ones |
 
 ### `digi invoices last` → object
@@ -277,9 +278,14 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
 A successful offline check does not prove DIGI will accept the token or cookies.
 
+`--check` makes one request to DIGI when there is a session that has not expired. If DIGI rejects it, the
+answer stays on stdout (`logged_in: false`, `verified: false`, exit 3). If DIGI cannot be asked (network, block,
+outage), stdout is empty and stderr carries that error with its own exit code: it says nothing about the session.
+
 | Field | Type | Meaning |
 |-------|------|---------|
-| `logged_in` | bool | There is a session and it has not expired |
+| `logged_in` | bool | There is a session and it is not known to have expired. Not checked with DIGI unless `--check` |
+| `verified` | bool | Only with `--check`, when DIGI was asked: `true` if it accepted the session, `false` if it rejected it. Absent when nothing was asked (no session, or already expired). Not the same as `verified` in `auth login`, where `false` means not checked; branch on `logged_in` or the exit code |
 | `source` | string | `file` (saved by `auth login`) or `env` (`DIGI_TOKEN`) |
 | `uuid` | string | Masked user uuid |
 | `token` | string \| null | Masked token |
@@ -288,7 +294,7 @@ A successful offline check does not prove DIGI will accept the token or cookies.
 | `expires_at` | string \| null | Expiry, only known when the token is a JWT |
 | `expires_in_days` | number \| null | Days until `expires_at` |
 
-Without a session it prints only `{"logged_in": false}`.
+Without a session it prints only `{"logged_in": false}`, with or without `--check`.
 
 ### `digi doctor` → array
 

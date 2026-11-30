@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from typer.testing import CliRunner
 
 from conftest import load, midigi_cookie
@@ -421,3 +422,240 @@ def test_auth_login_without_a_browser_falls_back_to_paste(fake, monkeypatch) -> 
     r = run("--json", "auth", "login", input=midigi_cookie(make_jwt()))
     assert r.exit_code == 0, r.stderr
     assert js(r)["method"] == "paste"
+
+
+# -- errors outside DIGI keep the JSON contract ----------------------------------------------------------------
+
+
+def test_download_into_an_existing_file_is_a_usage_error(fake, logged_in, tmp_path: Path) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    r = run("--json", "invoices", "download", "-o", str(blocker))
+    assert r.exit_code == 2 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "usage" and "is a file" in err["message"]
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize("width", ["abc", "²", "9" * 5000])
+def test_an_invalid_digi_width_is_ignored(fake, logged_in, monkeypatch, width) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", width)
+    assert run("--pretty", "usage").exit_code == 0
+    r = run("--pretty", "--plain", "usage", "does-not-exist")
+    assert r.exit_code == 4 and "No line" in r.stderr
+
+
+def test_file_system_errors_give_a_json_error(fake, monkeypatch) -> None:
+    from conftest import make_jwt
+    from digi_cli import session
+
+    def denied(sess: object) -> None:
+        raise PermissionError(13, "Permission denied", "/somewhere/session.json")
+
+    monkeypatch.setattr(session, "save", denied)
+    r = run("--json", "auth", "import", "--stdin", "--no-verify", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 1 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "error" and "Permission denied" in err["message"] and "session.json" in err["message"]
+
+    def full(sess: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(session, "save", full)
+    r = run("--json", "auth", "import", "--stdin", "--no-verify", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 1
+    assert json.loads(r.stderr)["error"]["message"] == "System error: No space left on device."
+
+
+def test_a_bug_gives_a_json_error_without_its_text(fake, logged_in, monkeypatch) -> None:
+    from digi_cli.commands import account
+
+    def bug(c: object) -> None:
+        raise ValueError("part of a response: 612345678")
+
+    monkeypatch.setattr(account, "fetch_contracts", bug)
+    r = run("--json", "lines")
+    assert r.exit_code == 1 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "error" and "ValueError" in err["message"]
+    assert "612345678" not in r.stderr and "Traceback" not in r.stderr
+    verbose_err = run("--json", "--verbose", "lines").stderr
+    assert "Traceback" in verbose_err and "612345678" not in verbose_err
+
+
+def test_commands_that_exit_on_purpose_keep_their_exit_code(fake) -> None:
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 3 and js(r) == {"logged_in": False}
+    r = run("--json", "doctor")
+    assert r.exit_code == 1 and any(c["status"] == "fail" for c in js(r))
+
+
+# -- saved defaults: what the person types is strict, a stale setting falls back ------------------------------
+
+
+def test_a_saved_default_line_that_is_gone_falls_back_with_a_note(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    config.save_settings({"default_line": "699999999"})
+    for args in (["usage"], ["services"], ["puk"]):
+        r = run("--json", *args)
+        assert r.exit_code == 0 and not r.stderr, (args, r.stderr)
+    assert js(run("--json", "usage"))["line"]["msisdn"] == "600000001"
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0
+    assert "saved default_line «699999999» is not in this account; using 600000001" in r.stderr
+    assert "digi config unset default_line" in r.stderr
+    assert run("--json", "usage", "699999999").exit_code == 4
+
+
+def test_the_stale_default_note_shows_brackets_as_typed(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    contracts = load("contracts.json")
+    contracts["data"]["getUserContracts"][0]["packages"][0]["alias"] = "Móvil [casa]"
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=contracts)
+    config.save_settings({"default_line": "[/x]"})  # Rich markup would read it as a closing tag
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0, r.stderr
+    assert "«[/x]»" in r.stderr and "(Móvil [casa])" in r.stderr
+
+
+def test_a_saved_default_contract_that_cannot_bill_falls_back_with_a_note(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    config.save_settings({"default_contract": "500002"})  # the prepaid contract: it has no invoices
+    r = run("--json", "invoices", "list")
+    assert r.exit_code == 0 and not r.stderr
+    assert js(r)["contract"]["id"] == "500001"
+    r = run("--pretty", "--plain", "invoices", "list")
+    assert r.exit_code == 0 and "saved default_contract «500002» is a prepaid contract" in r.stderr
+
+    config.save_settings({"default_contract": "C-999999"})
+    r = run("--pretty", "--plain", "invoices", "last")
+    assert r.exit_code == 0 and "«C-999999» is not in this account" in r.stderr
+    assert run("--json", "invoices", "list", "--contract", "C-999999").exit_code == 4
+
+    config.save_settings({"default_contract": "C-500001"})
+    r = run("--pretty", "--plain", "invoices", "list")
+    assert r.exit_code == 0 and "default_contract" not in r.stderr
+
+
+# -- the session is "saved", not "active": nothing offline asks DIGI ------------------------------------------
+
+
+def test_an_opaque_token_is_reported_as_saved_and_unchecked(fake, monkeypatch) -> None:
+    from digi_cli import session
+
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    session.save(session.parse_import(f"midigi={midigi_cookie('0db9' + 'a' * 36)}; sid=abc"))
+    checks = js(run("--json", "doctor"))
+    row = next(c for c in checks if c["name"] == "Session")
+    assert row["status"] == "ok" and "expiry unknown" in row["detail"] and "None" not in row["detail"]
+    r = run("--pretty", "--plain", "auth", "status")
+    assert r.exit_code == 0
+    assert "saved session · not checked with DIGI" in r.stdout and "active" not in r.stdout
+    assert "unknown (DIGI's token does not say)" in r.stdout and "digi auth status --check" in r.stdout
+
+
+def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "warn" and "expires in 0.0 days" in row["detail"]
+
+
+# -- auth status --check: one request, and only a rejection is a verdict about the session --------------------
+
+
+def test_auth_status_check_asks_digi_once(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 0 and "verified" not in js(r) and fake.calls == []
+
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 0, r.stderr
+    data = js(r)
+    assert data["logged_in"] is True and data["verified"] is True
+    assert fake.paths() == ["/v2/getUserInfo"]
+
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert r.exit_code == 0 and "DIGI accepts it" in r.stdout
+    assert "not checked" not in r.stdout and "--check" not in r.stdout
+
+
+def test_auth_status_check_reports_a_rejected_session_on_stdout(fake) -> None:
+    from conftest import make_jwt
+    from digi_cli import session
+
+    session.save(session.parse_import(midigi_cookie(make_jwt())))
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(401, json={"_error": {"message": 401}})
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and '"error"' not in r.stderr
+    data = js(r)
+    assert data["logged_in"] is False and data["verified"] is False and data["source"] == "file"
+    assert config.session_path().exists()  # reporting is all it does
+
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert r.exit_code == 3
+    assert "DIGI did not accept the session" in r.stdout and "digi auth login" in r.stdout
+
+
+def test_auth_status_check_that_cannot_ask_digi_fails_with_that_error(fake, logged_in) -> None:
+    # An outage or a block says nothing about the session: no verdict on stdout, the error's own exit code.
+    for status, code, exit_code in ((503, "upstream", 5), (403, "blocked", 8)):
+        before = len(fake.calls)
+        fake.overrides["/v2/getUserInfo"] = lambda req, status=status: httpx.Response(status, json={})
+        r = run("--json", "auth", "status", "--check")
+        assert r.exit_code == exit_code and not r.stdout
+        assert json.loads(r.stderr)["error"]["code"] == code
+        assert fake.paths()[before:] == ["/v2/getUserInfo"]
+
+
+@pytest.mark.parametrize("body", [[], {}, {"_error": {"message": "unexpected"}}])
+def test_auth_status_check_does_not_verify_an_unexpected_reply(fake, logged_in, body) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(200, json=body)
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 7 and not r.stdout
+    assert json.loads(r.stderr)["error"]["code"] == "api_changed"
+
+
+def test_auth_status_check_asks_nothing_without_a_live_session(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and js(r) == {"logged_in": False}
+
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=-60))
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 3 and js(r)["logged_in"] is False and "verified" not in js(r)
+    assert fake.calls == []
+    r = run("--pretty", "--plain", "auth", "status", "--check")
+    assert "No valid session" in r.stdout and "set a new DIGI_TOKEN" in r.stdout
+
+
+def test_the_latest_invoice_card_suggests_a_command_that_works(fake, logged_in, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    r = run("--pretty", "--plain", "invoices", "last")
+    assert "digi invoices download -c 500001" in r.stdout and "--last" not in r.stdout
+    monkeypatch.chdir(tmp_path)
+    r = run("--json", "invoices", "download", "-c", "500001")
+    assert r.exit_code == 0, r.stderr
+    assert js(r)["invoice"]["id"] == js(run("--json", "invoices", "last"))["invoice"]["id"]
+
+
+def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+    d = js(run("--json", "home"))
+    assert d["last_invoices"] == [] and any(w.startswith("latest invoice of Casa:") for w in d["warnings"])
+    # A contract of unknown type that turns out to be prepaid is not a failure.
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(400, json={"_error": {"message": 2037}})
+    assert js(run("--json", "home"))["warnings"] == []
+
+
+def test_a_retry_after_is_part_of_the_blocked_message(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "600"})
+    r = run("--json", "lines")
+    assert r.exit_code == 8
+    err = json.loads(r.stderr)["error"]
+    assert err["message"] == "DIGI rate-limited the requests and asked to wait 10 min."
+    assert err["details"]["retry_after_s"] == 600

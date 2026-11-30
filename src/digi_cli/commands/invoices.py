@@ -72,6 +72,8 @@ def download(
     overwrite: bool = typer.Option(False, "--overwrite", help="Overwrite if it already exists."),
 ) -> None:
     """Download the PDF of an invoice (the latest one if you give no ID)."""
+    if out.exists() and not out.is_dir():
+        raise UsageError(f"«{out}» is a file, not a folder.", hint="Pass a folder with --out (created if missing).")
     out.mkdir(parents=True, exist_ok=True)
     saved: list[dict[str, object]] = []
     with client() as c, output.working("Downloading from DIGI…"):

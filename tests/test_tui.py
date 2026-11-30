@@ -295,6 +295,41 @@ def test_block_stops_requests_from_already_queued_sections(fake, logged_in) -> N
     run_app(scenario, settle_first=False)
 
 
+def test_r_waits_for_the_retry_after_digi_asked_for(fake, logged_in, monkeypatch) -> None:
+    from digi_cli.tui import service as service_module
+
+    now = [1000.0]
+    monkeypatch.setattr(service_module, "_monotonic", lambda: now[0])
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "600"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        text = body(app, "home")
+        assert "asked to wait 10 min" in text and "can be asked again at" in text
+        assert "Press r" not in text and "press r" not in text
+        before = len(fake.calls)
+        await press(app, pilot, "r")
+        assert len(fake.calls) == before  # DIGI said 10 minutes: r does not ask earlier
+        now[0] += 601
+        fake.overrides.pop("/v2/getUserContracts")
+        await press(app, pilot, "r")
+        assert len(fake.calls) > before
+        assert "asked to wait" not in body(app, "home")
+
+    run_app(scenario)
+
+
+def test_r_honors_a_wait_too_large_to_display_as_a_date(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "999999999999"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "blocked" in body(app, "home")
+        before = len(fake.calls)
+        await press(app, pilot, "r")
+        assert app.service.retry_wait() > 0 and len(fake.calls) == before
+
+    run_app(scenario)
+
+
 def test_default_line_must_match_section_kind(fake, logged_in) -> None:
     config.save_settings({"default_line": "9001"})
     service = DigiService()
@@ -303,6 +338,48 @@ def test_default_line_must_match_section_kind(fake, logged_in) -> None:
     config.save_settings({"default_line": "9003"})
     mobile = service.default_line()
     assert mobile and mobile.kind == "mobile"
+
+
+def test_a_saved_default_line_that_is_gone_is_flagged_in_lines(fake, logged_in) -> None:
+    config.save_settings({"default_line": "699999999"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "5")
+        text = body(app, "lines")
+        assert "Default line: 699999999" in text and "it is not in this account" in text
+        await press(app, pilot, "6")
+        assert "600 000 001" in title(app, "line") or "Mi móvil" in title(app, "line")
+
+    run_app(scenario)
+
+
+def test_the_sidebar_says_the_session_is_saved_not_active(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        who = plain(app.query_one("#who", Static).content)
+        assert "session saved" in who and "active" not in who
+
+    run_app(scenario)
+
+
+def test_account_calls_the_session_active_only_when_digi_answered(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await press(app, pilot, "9")
+        assert "● active" in body(app, "account")
+        fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+        await press(app, pilot, "r")
+        text = body(app, "account")
+        assert "● saved · not confirmed by DIGI" in text and "active" not in text
+
+    run_app(scenario)
+
+
+def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
+    fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "Latest invoice of Casa:" in body(app, "home")
+
+    run_app(scenario)
 
 
 def test_leaving_while_puk_is_loading_does_not_reveal_it(fake, logged_in) -> None:
