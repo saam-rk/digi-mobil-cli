@@ -2,6 +2,14 @@
 
 ## Unreleased (experiment)
 
+- `auth status` tells when the session really expires. DIGI's token is opaque, so the expiry now comes from the
+  `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in), for saved sessions and for
+  `DIGI_COOKIE`. Once it has passed, `auth status` says `logged_in: false` (exit 3) and commands fail with
+  `auth_expired` (exit 3) without contacting DIGI; before, `auth status` said `logged_in: true` with
+  `expires_at: null` long after the session had ended. New field `expires_in_minutes`; `auth status`, `auth login`,
+  `doctor` and the app show minutes or hours instead of `0.0 days` (the app's sidebar shows the clock time).
+  A session without `midigi_bearer` keeps an unknown expiry.
+
 - `digi usage` breaks usage down by national and roaming data, calls and SMS (`allowances`), with what is left of
   each or `Unlimited`. National and roaming data come from DIGI's gauge (the same figures as the buckets); calls, SMS
   and low-speed data bundle by bundle, for every bundle that has not ended (two top-ups in a month leave two running).

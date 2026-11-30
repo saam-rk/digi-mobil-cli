@@ -119,7 +119,9 @@ It waits for you to paste the session.
 
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
-> Because of that, it cannot know when the session expires: the first `401` will tell you to sign in again.
+> The expiry is read instead from the `midigi_bearer` cookie, a JWT whose `exp` ends the session 15 minutes after
+> sign-in. A session without that cookie (the `midigi` cookie alone, or a bare token) has no known expiry: the
+> first `401` will tell you to sign in again.
 
 Other ways:
 
@@ -176,9 +178,9 @@ not push further.
 {
   "uuid": "…",
   "token": "0db9…",         // opaque token (40 hexadecimal characters in the observed account)
-  "cookies": {"midigi": "…", "other": "…"},
+  "cookies": {"midigi": "…", "midigi_bearer": "…", "other": "…"},
   "imported_at": "2026-11-28T17:00:00Z",
-  "expires_at": null        // only filled in if the token is a JWT (taken from its exp field)
+  "expires_at": "2026-11-28T17:15:00+00:00"  // exp of the token if it is a JWT, else of midigi_bearer; null if neither
 }
 ```
 
@@ -197,9 +199,14 @@ not push further.
 ## Status and logout
 
 ```bash
-digi auth status     # offline: masked uuid and token (expiry only if the token is a JWT)
+digi auth status     # offline: masked uuid and token, and when the session expires
 digi auth status --check   # also asks DIGI whether it still accepts the session (one request)
 digi auth logout     # deletes session.json
 ```
+
+`auth status` reads the expiry from the `midigi_bearer` cookie (or from the token, if it is a JWT) and shows it in
+minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3) and every other
+command fails with `auth_expired` (exit 3) without contacting DIGI; `--check` does not ask DIGI either. Without
+`midigi_bearer` the expiry is unknown and only a `401` (or `--check`) tells.
 
 `logout` **only deletes the local session**. To invalidate the token on the server, sign out from the website.
