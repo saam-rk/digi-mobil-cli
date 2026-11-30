@@ -90,11 +90,12 @@ def test_the_allow_marker_skips_a_line() -> None:
     ["captures/midigi.har", "session.json", "docs/factura.PDF", ".env", ".env.local", "x/cookies.cookies"],
 )
 def test_files_that_never_belong_in_git(path: str) -> None:
-    assert pii.check_paths([path])
+    assert pii.check_path(path, None)[1]
 
 
 def test_ordinary_files_pass() -> None:
-    assert pii.check_paths(["src/digi_cli/session.py", "tests/fixtures/real/prepaid_mobile.json", "docs/API.md"]) == []
+    for path in ("src/digi_cli/session.py", "tests/fixtures/real/prepaid_mobile.json", "docs/API.md"):
+        assert pii.check_path(path, None) == (path, [])
 
 
 def test_own_values_are_found_even_when_they_look_synthetic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -121,7 +122,7 @@ def test_the_report_never_prints_the_value(capsys: pytest.CaptureFixture[str]) -
 def test_commit_messages_are_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(pii.VALUES_ENV, str(tmp_path / "missing.json"))
     msg = tmp_path / "COMMIT_EDITMSG"
-    msg.write_text(f"Fix the parser for {PHONE}\n# {PHONE} in a comment is ignored\n", encoding="utf-8")
+    msg.write_text(f"Fix the parser\n# {PHONE}\n", encoding="utf-8")
     assert pii.main(["message", str(msg)]) == 1
     msg.write_text("Fix the parser for prepaid lines\n", encoding="utf-8")
     assert pii.main(["message", str(msg)]) == 0
@@ -139,9 +140,49 @@ def test_staged_changes_are_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert pii.main(["staged"]) == 1
 
 
+def test_staged_patch_like_lines_are_scanned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(pii.VALUES_ENV, str(tmp_path / "missing.json"))
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    (tmp_path / "notas.txt").write_text(f"++ {PHONE}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", "notas.txt"], check=True)
+    assert pii.main(["staged"]) == 1
+    assert "notas.txt:1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["staged", "tree"])
+def test_paths_are_read_literally_and_redacted(
+    mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    values_file = tmp_path / "values.json"
+    own_value = "Apellido" + " de Prueba"
+    values_file.write_text(f'{{"values": ["{own_value}"]}}', encoding="utf-8")
+    monkeypatch.setenv(pii.VALUES_ENV, str(values_file))
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q"], check=True)
+    path = f"capturá-{PHONE}.har"
+    private_path = f"{own_value}.txt"
+    clean_path = "facturación.txt"
+    (tmp_path / path).write_text(f"{EMAIL}\n", encoding="utf-8")
+    (tmp_path / private_path).write_text("hello\n", encoding="utf-8")
+    (tmp_path / clean_path).write_text(f"{PHONE}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", path, private_path, clean_path], check=True)
+
+    assert pii.main([mode]) == 1
+    err = capsys.readouterr().err
+    assert "[redacted path]: file that must never be committed" in err
+    assert "[redacted path]:1: email address" in err
+    assert "[redacted path]: one of your own values in the file name" in err
+    assert f"{clean_path}:1: phone number" in err
+    assert PHONE not in err and EMAIL not in err and own_value not in err
+
+
 def test_a_usage_error_exits_2() -> None:
     assert pii.main([]) == 2
     assert pii.main(["message"]) == 2
+    assert pii.main(["tree", "extra", "arguments"]) == 2
 
 
 def test_the_repository_itself_is_clean(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

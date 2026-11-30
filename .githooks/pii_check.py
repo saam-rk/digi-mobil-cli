@@ -17,8 +17,9 @@ repository should be treated as public for good. Two layers check the same text:
    Each value is searched for case-insensitively, also with spaces and dashes removed, so it catches real data
    that happens to look synthetic. Without the file the layer is skipped.
 
-No layer prints a matched value: only where it is and what kind it looks like. A line containing ``pii:allow`` is
-skipped by the pattern layer (never by the values layer, since what that finds is your real data).
+No layer prints a matched value: only where it is and what kind it looks like. Sensitive and forbidden file names
+are redacted in the report. A text line containing ``pii:allow`` is skipped by the pattern layer (never by the
+values layer, since what that finds is your real data).
 
 Usage
   pii_check.py staged         added lines and paths of the staged changes   (.githooks/pre-commit)
@@ -88,9 +89,9 @@ def _iban_valid(iban: str) -> bool:
     return int(numeric) % 97 == 1
 
 
-def scan_line(line: str) -> list[str]:
+def scan_line(line: str, *, allow_marker: bool = True) -> list[str]:
     """The kinds of personal data that look present in one line (empty when none)."""
-    if ALLOW_MARKER in line:
+    if allow_marker and ALLOW_MARKER in line:
         return []
     line = SVG_CLASS.sub("terminal-N", line)
     kinds: list[str] = []
@@ -149,40 +150,53 @@ def check_lines(lines: Iterable[tuple[str, str]], values: list[str] | None) -> l
     return findings
 
 
-def check_paths(paths: Iterable[str]) -> list[Finding]:
-    findings = [Finding(p, "file that must never be committed") for p in paths if FORBIDDEN_FILES.search(p)]
-    findings.extend(Finding(p, f"{kind} in the file name") for p in paths for kind in scan_line(p))
-    return findings
+def check_path(path: str, values: list[str] | None) -> tuple[str, list[Finding]]:
+    kinds = [f"{kind} in the file name" for kind in scan_line(path, allow_marker=False)]
+    if FORBIDDEN_FILES.search(path):
+        kinds.append("file that must never be committed")
+    if values and any(v in _normalize(path) for v in values):
+        kinds.append("one of your own values in the file name (pii-values.json)")
+    if kinds:
+        return "[redacted path]", [Finding("[redacted path]", kind) for kind in kinds]
+    return (path if path.isprintable() else repr(path)), []
 
 
-def _git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True, encoding="utf-8", errors="replace"
-    ).stdout
+def _git(*args: str) -> bytes:
+    return subprocess.run(["git", *args], check=True, capture_output=True).stdout
 
 
-def staged_lines() -> Iterator[tuple[str, str]]:
-    """Added lines of the staged diff, as (path:line, text)."""
-    path, number = "", 0
-    for raw in _git("diff", "--cached", "--no-color", "--no-ext-diff", "-U0", "--diff-filter=ACMR").splitlines():
-        if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else raw[4:]
+def _git_paths(*args: str) -> list[str]:
+    return [os.fsdecode(path) for path in _git(*args, "-z").split(b"\0") if path]
+
+
+STAGED_DIFF = ("diff", "--cached", "--no-renames", "--no-relative", "--diff-filter=AMT")
+
+
+def staged_lines(path: str, where: str) -> Iterator[tuple[str, str]]:
+    """Added lines for one literal path; patch headers are not file contents."""
+    patch = _git("--literal-pathspecs", *STAGED_DIFF, "--no-color", "--no-ext-diff", "--no-textconv", "-U0", "--", path)
+    number = None
+    for raw in patch.decode("utf-8", errors="replace").split("\n"):
+        if raw.startswith("diff --git "):
+            number = None
         elif raw.startswith("@@"):
             m = re.search(r"\+(\d+)", raw)
-            number = int(m.group(1)) if m else 0
-        elif raw.startswith("+"):
-            yield f"{path}:{number}", raw[1:]
+            number = int(m.group(1)) if m else None
+        elif number is not None and raw.startswith("+"):
+            yield f"{where}:{number}", raw[1:]
             number += 1
 
 
-def tree_lines(paths: Iterable[str]) -> Iterator[tuple[str, str]]:
-    for path in paths:
-        try:
-            text = Path(path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue  # binary or unreadable: only its name is checked
-        for number, line in enumerate(text.splitlines(), start=1):
-            yield f"{path}:{number}", line
+def tree_lines(path: str, where: str) -> Iterator[tuple[str, str]]:
+    file = Path(path)
+    if not file.is_file() or file.is_symlink():
+        return  # do not follow links outside the checkout
+    try:
+        text = file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return  # binary: only the name is checked
+    for number, line in enumerate(text.splitlines(), start=1):
+        yield f"{where}:{number}", line
 
 
 def report(findings: list[Finding]) -> int:
@@ -200,8 +214,8 @@ def report(findings: list[Finding]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in {"staged", "message", "tree"} or (argv[0] == "message") != (len(argv) == 2):
-        print(__doc__.split("Usage", 1)[1].rstrip(), file=sys.stderr)
+    if not argv or argv[0] not in {"staged", "message", "tree"} or len(argv) != (2 if argv[0] == "message" else 1):
+        print("Usage: pii_check.py staged | message FILE | tree", file=sys.stderr)
         return 2
     try:
         values = load_values()
@@ -211,15 +225,22 @@ def main(argv: list[str]) -> int:
     mode = argv[0]
     if mode == "message":
         text = Path(argv[1]).read_text(encoding="utf-8", errors="replace")
-        lines = [
-            (f"commit message:{i}", line) for i, line in enumerate(text.splitlines(), 1) if not line.startswith("#")
-        ]
+        # Git can keep lines beginning with a comment character (for example with `git commit -m`).
+        lines = ((f"commit message:{i}", line) for i, line in enumerate(text.splitlines(), 1))
         return report(check_lines(lines, values))
-    if mode == "staged":
-        paths = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()
-        return report(check_paths(paths) + check_lines(staged_lines(), values))
-    paths = _git("ls-files").splitlines()
-    return report(check_paths(paths) + check_lines(tree_lines(paths), values))
+    try:
+        staged = mode == "staged"
+        paths = _git_paths(*STAGED_DIFF, "--name-only") if staged else _git_paths("ls-files")
+        findings: list[Finding] = []
+        for path in paths:
+            where, path_findings = check_path(path, values)
+            findings.extend(path_findings)
+            lines = staged_lines(path, where) if staged else tree_lines(path, where)
+            findings.extend(check_lines(lines, values))
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"pii_check: could not scan files ({type(exc).__name__}).", file=sys.stderr)
+        return 1
+    return report(findings)
 
 
 if __name__ == "__main__":
