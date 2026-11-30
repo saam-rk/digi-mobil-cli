@@ -1,0 +1,15 @@
+{
+  "data": {
+    "callsTo118NumberStatus": {
+      "success": true,
+      "status": {
+        "LOW": true,
+        "MEDIUM": false,
+        "HIGH": false
+      },
+      "blockUnpaidSuspension": false,
+      "error": null,
+      "message": null
+    }
+  }
+}

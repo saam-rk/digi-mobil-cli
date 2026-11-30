@@ -1,0 +1,486 @@
+{
+  "data": {
+    "packageId": 9201,
+    "alias": "",
+    "packageIdentifier": "600000009",
+    "deviceJoin": "00000000-0000-0000-0000-000000000009",
+    "startCycleDay": null,
+    "endCycleDay": null,
+    "startBillingPeriod": null,
+    "endBillingPeriod": null,
+    "proratedFee": null,
+    "estimatedTerminationDate": {
+      "year": "2026",
+      "month": "11",
+      "day": "20",
+      "hour": "23",
+      "minute": "59",
+      "second": "59"
+    },
+    "nationalMinutes": "",
+    "internationalMinutes": "",
+    "comboMinutes": "",
+    "smsNumber": "",
+    "mobileData": "",
+    "mobileRoaming": "",
+    "productId": 90,
+    "productFrontendId": 1,
+    "name": "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove",
+    "tradeName": "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove",
+    "description": "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove",
+    "info": " - ",
+    "isRouterPremium": false,
+    "fee": {
+      "IVA": 0,
+      "IGIC": 0,
+      "IPSI_CEUTA": 0,
+      "IPSI_MELILLA": 0
+    },
+    "type": "MobilePrepaid",
+    "group": "Unlimited",
+    "family": "Mobile",
+    "subscriber": {
+      "subscriberId": "00000000-0000-0000-0000-000000000009",
+      "creditLimit": "0.00",
+      "additionalConsumption": {
+        "IGIC": 0,
+        "IPSI_CEUTA": 0,
+        "IPSI_MELILLA": 0,
+        "IVA": 0
+      },
+      "balance": "0.07",
+      "suspended": 0,
+      "isBlocked": false,
+      "canUnblock": true,
+      "products": [
+        {
+          "code": "SP_PR_2025_50GB+Ilimitadas",
+          "commercialInfo": {
+            "nationalMinutes": "UNLIMITED",
+            "internationalMinutes": "100",
+            "comboMinutes": "",
+            "smsNumber": "1000",
+            "mobileData": "50 GB",
+            "mobileRoaming": "11 GB",
+            "productId": 1566,
+            "productFrontendId": 62,
+            "name": "50 GB + Ilimitadas",
+            "tradeName": "50 GB + Ilimitadas",
+            "description": "50 GB acumulables (+2,5 GB a baja velocidad)  <br> Llamadas ilimitadas a móviles y fijos de España  <br> 100 minutos <a href=\"https://www.digimobil.es/destinosincluidos.php\" target=\"_blank\">internacionales</a>  <br> 1.000 SMS de DIGI a DIGI",
+            "info": "UNLIMITED - 50 GB",
+            "isRouterPremium": false,
+            "fee": {
+              "IVA": 7,
+              "IGIC": 6.19,
+              "IPSI_CEUTA": 6.36,
+              "IPSI_MELILLA": 6.25
+            },
+            "type": "MobilePrepaid",
+            "group": "Unlimited",
+            "family": "Mobile"
+          },
+          "startDate": {
+            "year": "2026",
+            "month": "11",
+            "day": "14",
+            "hour": "03",
+            "minute": "42",
+            "second": "56"
+          },
+          "endDate": {
+            "year": "2026",
+            "month": "12",
+            "day": "14",
+            "hour": "13",
+            "minute": "42",
+            "second": "56"
+          },
+          "active": true,
+          "forReactivation": true,
+          "DATA": {
+            "NATIONAL": {
+              "measure": "DATA",
+              "category": "NATIONAL",
+              "initial": {
+                "amount": "89.26",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "50.00",
+                "unit": "GB",
+                "percent": 56
+              },
+              "used": {
+                "amount": "39.26",
+                "unit": "GB",
+                "percent": 44
+              },
+              "unlimited": false
+            },
+            "ROAMING": {
+              "measure": "DATA",
+              "category": "ROAMING",
+              "initial": {
+                "amount": "11.26",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "11.00",
+                "unit": "GB",
+                "percent": 98
+              },
+              "used": {
+                "amount": "263.71",
+                "unit": "MB",
+                "percent": 2
+              },
+              "unlimited": false
+            },
+            "FUV": {
+              "measure": "DATA",
+              "category": "FUV",
+              "initial": {
+                "amount": "2.50",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "2.50",
+                "unit": "GB",
+                "percent": 100
+              },
+              "used": {
+                "amount": "0.00",
+                "unit": "MB",
+                "percent": 0
+              },
+              "unlimited": false
+            }
+          },
+          "CALLS": {
+            "ONNET": {
+              "measure": "CALLS",
+              "category": "ONNET",
+              "initial": {
+                "amount": 10000,
+                "unit": "MIN"
+              },
+              "current": {
+                "amount": 10000,
+                "unit": "MIN",
+                "percent": 100
+              },
+              "used": {
+                "amount": 0,
+                "unit": "MIN",
+                "percent": 0
+              },
+              "unlimited": true
+            },
+            "OFFNET": {
+              "measure": "CALLS",
+              "category": "OFFNET",
+              "initial": {
+                "amount": 10000,
+                "unit": "MIN"
+              },
+              "current": {
+                "amount": 10000,
+                "unit": "MIN",
+                "percent": 100
+              },
+              "used": {
+                "amount": 0,
+                "unit": "MIN",
+                "percent": 0
+              },
+              "unlimited": true
+            },
+            "OFFNET_INT": {
+              "measure": "CALLS",
+              "category": "OFFNET_INT",
+              "initial": {
+                "amount": 100,
+                "unit": "MIN"
+              },
+              "current": {
+                "amount": 100,
+                "unit": "MIN",
+                "percent": 100
+              },
+              "used": {
+                "amount": 0,
+                "unit": "MIN",
+                "percent": 0
+              },
+              "unlimited": false
+            }
+          },
+          "SMS": {
+            "OFFNET": {
+              "measure": "SMS",
+              "category": "OFFNET",
+              "initial": {
+                "amount": 1000,
+                "unit": "SMS"
+              },
+              "current": {
+                "amount": 1000,
+                "unit": "SMS",
+                "percent": 100
+              },
+              "used": {
+                "amount": 0,
+                "unit": "SMS",
+                "percent": 0
+              },
+              "unlimited": false
+            }
+          }
+        },
+        {
+          "code": "SP_PR_2025_25GB+100 Minutos",
+          "commercialInfo": {
+            "nationalMinutes": "",
+            "internationalMinutes": "",
+            "comboMinutes": "100",
+            "smsNumber": "1000",
+            "mobileData": "25 GB",
+            "mobileRoaming": "8 GB",
+            "productId": 1565,
+            "productFrontendId": 61,
+            "name": "25 GB +100 Minutos",
+            "tradeName": "25 GB +100 Minutos",
+            "description": "25 GB acumulables (+1,5 GB a baja velocidad)  <br> 100 minutos (destinos internacionales <a href=\"https://www.digimobil.es/destinosincluidos.php\" target=\"_blank\"> incluidos</a>)  <br> 1.000 SMS de DIGI a DIGI",
+            "info": " - 25 GB",
+            "isRouterPremium": false,
+            "fee": {
+              "IVA": 5,
+              "IGIC": 4.42,
+              "IPSI_CEUTA": 4.55,
+              "IPSI_MELILLA": 4.46
+            },
+            "type": "MobilePrepaid",
+            "group": "Unlimited",
+            "family": "Mobile"
+          },
+          "startDate": {
+            "year": "2026",
+            "month": "10",
+            "day": "29",
+            "hour": "22",
+            "minute": "00",
+            "second": "16"
+          },
+          "endDate": {
+            "year": "2026",
+            "month": "11",
+            "day": "28",
+            "hour": "22",
+            "minute": "00",
+            "second": "16"
+          },
+          "active": false,
+          "forReactivation": false,
+          "DATA": {
+            "NATIONAL": {
+              "measure": "DATA",
+              "category": "NATIONAL",
+              "initial": {
+                "amount": "25.00",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "13.20",
+                "unit": "GB",
+                "percent": 53
+              },
+              "used": {
+                "amount": "11.80",
+                "unit": "GB",
+                "percent": 47
+              },
+              "unlimited": false
+            },
+            "ROAMING": {
+              "measure": "DATA",
+              "category": "ROAMING",
+              "initial": {
+                "amount": "8.00",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "8.00",
+                "unit": "GB",
+                "percent": 100
+              },
+              "used": {
+                "amount": "0.00",
+                "unit": "MB",
+                "percent": 0
+              },
+              "unlimited": false
+            },
+            "FUV": {
+              "measure": "DATA",
+              "category": "FUV",
+              "initial": {
+                "amount": "1.50",
+                "unit": "GB"
+              },
+              "current": {
+                "amount": "1.50",
+                "unit": "GB",
+                "percent": 100
+              },
+              "used": {
+                "amount": "0.00",
+                "unit": "MB",
+                "percent": 0
+              },
+              "unlimited": false
+            }
+          },
+          "CALLS": {
+            "ONNET": {
+              "measure": "CALLS",
+              "category": "ONNET",
+              "initial": {
+                "amount": 10000,
+                "unit": "MIN"
+              },
+              "current": {
+                "amount": 9992,
+                "unit": "MIN",
+                "percent": 100
+              },
+              "used": {
+                "amount": 8,
+                "unit": "MIN",
+                "percent": 0
+              },
+              "unlimited": true
+            },
+            "OFFNET_NAT_INT": {
+              "measure": "CALLS",
+              "category": "OFFNET_NAT_INT",
+              "initial": {
+                "amount": 100,
+                "unit": "MIN"
+              },
+              "current": {
+                "amount": 99,
+                "unit": "MIN",
+                "percent": 99
+              },
+              "used": {
+                "amount": 1,
+                "unit": "MIN",
+                "percent": 1
+              },
+              "unlimited": false
+            }
+          },
+          "SMS": {
+            "OFFNET": {
+              "measure": "SMS",
+              "category": "OFFNET",
+              "initial": {
+                "amount": 1000,
+                "unit": "SMS"
+              },
+              "current": {
+                "amount": 1000,
+                "unit": "SMS",
+                "percent": 100
+              },
+              "used": {
+                "amount": 0,
+                "unit": "SMS",
+                "percent": 0
+              },
+              "unlimited": false
+            }
+          }
+        }
+      ],
+      "gauge": {
+        "total": {
+          "measure": "DATA",
+          "category": "NATIONAL",
+          "initial": {
+            "amount": "114.26",
+            "unit": "GB"
+          },
+          "current": {
+            "amount": "63.20",
+            "unit": "GB",
+            "percent": 55
+          },
+          "used": {
+            "amount": "51.05",
+            "unit": "GB",
+            "percent": 45
+          },
+          "unlimited": false
+        },
+        "product": {
+          "measure": "DATA",
+          "category": "NATIONAL",
+          "initial": {
+            "amount": "50.00",
+            "unit": "GB"
+          },
+          "current": {
+            "amount": "50.00",
+            "unit": "GB",
+            "percent": 100
+          },
+          "used": {
+            "amount": "0.00",
+            "unit": "GB",
+            "percent": 0
+          },
+          "unlimited": false
+        },
+        "rollovered": {
+          "measure": "DATA",
+          "category": "NATIONAL",
+          "initial": {
+            "amount": "64.26",
+            "unit": "GB"
+          },
+          "current": {
+            "amount": "13.20",
+            "unit": "GB",
+            "percent": 21
+          },
+          "used": {
+            "amount": "51.05",
+            "unit": "GB",
+            "percent": 79
+          },
+          "unlimited": false
+        },
+        "roaming": {
+          "measure": "DATA",
+          "category": "ROAMING",
+          "initial": {
+            "amount": "19.26",
+            "unit": "GB"
+          },
+          "current": {
+            "amount": "19.00",
+            "unit": "GB",
+            "percent": 99
+          },
+          "used": {
+            "amount": "0.26",
+            "unit": "GB",
+            "percent": 1
+          },
+          "unlimited": false
+        }
+      }
+    }
+  }
+}

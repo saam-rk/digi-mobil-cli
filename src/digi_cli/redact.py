@@ -25,6 +25,24 @@ SENSITIVE_KEYS = {
     "captcha",
     "x-c",
     "x-s",
+    # Personal data and internal ids seen in real responses (getUserInfo, getUserContracts,
+    # prepaid-mobiles, getTopupHistory). Only unambiguous keys: `name` and `number` also hold
+    # product names and top-up codes, so they are left as they are.
+    "lastname",
+    "lastname1",
+    "lastname2",
+    "firstname",
+    "titular",
+    "phonecontact",
+    "address",
+    "billingaddress",
+    "installationaddress",
+    "fulladdress",
+    "clientid",
+    "idsubscriber",
+    "subscriberid",
+    "devicejoin",
+    "localref",
 }
 
 _JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")

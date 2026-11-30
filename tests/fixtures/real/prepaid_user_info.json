@@ -1,0 +1,19 @@
+{
+  "data": {
+    "getUserInfo": {
+      "userName": "600000009",
+      "email": "user@example.com",
+      "name": "",
+      "lastName1": "",
+      "lastName2": "APELLIDO EJEMPLO",
+      "documentNumber": "00000000T",
+      "isTitular": true,
+      "phoneContact": "",
+      "recoveryUser": null,
+      "hasUnpaid": false,
+      "hasOwnUnpaid": false,
+      "canHaveRecoveryUser": true,
+      "isClientBlockedByUnpaid": false
+    }
+  }
+}

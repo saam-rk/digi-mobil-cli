@@ -1,0 +1,10 @@
+{
+  "data": {
+    "packageServicesStatus": {
+      "CallOnHold": true,
+      "CallForwardUncondition": false,
+      "MissCallNotification": true,
+      "Voicemail": false
+    }
+  }
+}

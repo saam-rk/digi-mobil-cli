@@ -68,7 +68,7 @@ Every product in the account: a mobile, a fiber connection, a landline, TV or st
 | `type_code` | string \| null | DIGI's numeric product type (`2` = mobile, `1` = fiber…) |
 | `msisdn` | string \| null | Phone number, without `+34`. `null` for fiber and TV |
 | `alias` | string \| null | Name the person gave the line in Mi DIGI |
-| `product` | string \| null | Plan name, e.g. `Combo 50 GB` |
+| `product` | string \| null | Plan name, e.g. `Combo 50 GB`. On prepaid lines, `lines` and `contracts` give the SIM card's name (`Tarjetas de 10 Euro…`); `usage` and `home` give the active bundle's (`50 GB + Ilimitadas`) |
 | `frontend_id` | string \| null | DIGI's internal product ID. `29`…`33` are unlimited-data plans |
 | `is_prepaid` | bool | Prepaid line |
 | `status` | string \| null | Status as DIGI reports it |
@@ -134,7 +134,7 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
 | `remaining_gb` | number | GB left, adding up **all** buckets (plan + rollover + extra) |
 | `total_gb` | number | Total GB of all buckets |
 | `billing_start` | string \| null | First day of the current billing period. May be `null` on prepaid lines |
-| `billing_end` | string \| null | Last day of the current billing period. On prepaid lines, the day the current bundle ends (`estimatedTerminationDate`) |
+| `billing_end` | string \| null | Last day of the current billing period. On prepaid lines, the day the active bundle ends (its `endDate` in `subscriber.products`; `estimatedTerminationDate` only if there is none) |
 | `days_left` | int \| null | Days until `billing_end` (0 on the last day) |
 | `balance_eur` | number \| null | Balance (prepaid) |
 | `is_blocked` | bool \| null | The line is blocked |
@@ -230,7 +230,7 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 | `recharges[].date` | string \| null | Date of the top-up |
 | `recharges[].amount_eur` | number \| null | Amount |
 | `recharges[].msisdn` | string \| null | Line topped up |
-| `recharges[].method` | string \| null | Payment method as DIGI reports it |
+| `recharges[].method` | string \| null | Payment method or channel as DIGI reports it, e.g. a bank's web channel |
 
 ### `digi services [LINE]` → object
 
@@ -238,7 +238,7 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 |-------|------|---------|
 | `line` | Line | The line queried |
 | `services` | [Service] | One per service DIGI reports |
-| `services[].key` | string | Identifier. **Open-ended**: `voicemail`, `callwaiting`, `callnotification`, `roaming`, `commercialcallsblock`, `callsto118`… |
+| `services[].key` | string | Identifier. **Open-ended**: `voicemail`, `callonhold`, `callforwarduncondition`, `misscallnotification`, `commercialcallsblock`, `callsto118`… When DIGI reports calls to 118xx by level, there is one entry per level (`callsto118low`, `callsto118medium`, `callsto118high`) with DIGI's value as is: what each level means is not documented |
 | `services[].label` | string | Readable name |
 | `services[].active` | bool \| null | The service is on |
 

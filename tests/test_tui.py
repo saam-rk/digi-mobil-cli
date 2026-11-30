@@ -217,6 +217,19 @@ def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in
     assert fake.paths().count("/v2/getUserInfo") == 1
 
 
+def test_prepaid_home_keeps_the_sim_name_in_the_cached_catalog(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(200, json=load("real/prepaid_contracts.json"))
+    fake.overrides["/v2/prepaid-mobiles/9201"] = lambda r: httpx.Response(200, json=load("real/prepaid_mobile.json"))
+    service = DigiService()
+
+    home = service.home()
+    [usage] = home["usages"]
+    [line] = service.lines()
+    assert usage.line.product == "50 GB + Ilimitadas"
+    assert line.product == "Tarjetas de 10 Euro con saldo de 10 Euro Plan Renove"
+    assert service.contracts()[0].lines[0].product == line.product
+
+
 def test_refresh_and_sign_out_never_wait_for_a_request_in_flight() -> None:
     service = DigiService()
     holding, release = threading.Event(), threading.Event()

@@ -251,6 +251,15 @@ def _kind(type_code: Any) -> str:
     return PACKAGE_KINDS.get(str(type_code).strip() if type_code is not None else "", "other")
 
 
+def _product_name(p: dict[str, Any]) -> str | None:
+    name = pick(p, "productName", "name", "description")
+    if name is None and isinstance(p.get("product"), str):
+        name = p["product"]  # getUserContracts packages: a plain string
+    if name is None:
+        name = pick(p, "product.name", "templateName", "tariffName")
+    return to_str(name)
+
+
 def parse_line(p: dict[str, Any], contract_id: str | None = None) -> Line:
     type_code = to_str(pick(p, "type", "packageTypeId", "familyType"))
     kind = _kind(type_code)
@@ -276,7 +285,7 @@ def parse_line(p: dict[str, Any], contract_id: str | None = None) -> Line:
         type_code=type_code,
         msisdn=msisdn,
         alias=to_str(pick(p, "alias", "packageAlias")),
-        product=to_str(pick(p, "productName", "name", "description", "product.name", "templateName", "tariffName")),
+        product=_product_name(p),
         frontend_id=to_str(pick(p, "frontendIds", "productFrontendId", "frontendId")),
         is_prepaid=bool(to_bool(pick(p, "isPrepaid", "prepaid")) or False),
         status=to_str(pick(p, "status", "state")),
@@ -380,6 +389,21 @@ def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
     return Bucket(kind=kind, label=BUCKET_LABELS[kind], remaining_gb=round(remaining, 3), total_gb=round(total, 3))
 
 
+def _active_bundle(subscriber: dict[str, Any]) -> tuple[date, dict[str, Any]] | None:
+    """The active prepaid bundle in ``subscriber.products`` (the one ending first) and its end date."""
+    products = subscriber.get("products")
+    if not isinstance(products, list):
+        return None
+    active = [
+        (d, p)
+        for p in products
+        if isinstance(p, dict) and to_bool(p.get("active")) is True
+        for d in [parse_date(p.get("endDate"))]
+        if d
+    ]
+    return min(active, key=lambda a: a[0]) if active else None
+
+
 def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     if not isinstance(data, dict):
         raise ApiChanged("The mobile line detail is not an object.")
@@ -402,10 +426,19 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     unlimited = (frontend or "") in UNLIMITED_FRONTEND_IDS
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
-    # Prepaid lines send no billing period: the current bundle ends on estimatedTerminationDate.
     end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    bundle = _active_bundle(subscriber) if line.is_prepaid else None
+    if bundle:
+        # A prepaid package is named after the SIM card ("Tarjetas de 10 Euro…"); the plan the user
+        # bought (e.g. "50 GB + Ilimitadas", as Mi DIGI shows it) is the active bundle's.
+        plan = to_str(pick(bundle[1], "commercialInfo.tradeName", "commercialInfo.name"))
+        if plan:
+            line.product = plan
     if end is None and line.is_prepaid:
-        end = parse_date(data.get("estimatedTerminationDate"))
+        # Prepaid lines send no billing period. Each top-up buys a bundle in `subscriber.products`
+        # with its own `endDate`: Mi DIGI shows it as the renewal date. In a real response
+        # `estimatedTerminationDate` was the day of the query, so it is only the fallback.
+        end = bundle[0] if bundle else parse_date(data.get("estimatedTerminationDate"))
     today = today or date.today()
     days_left = (end - today).days if end else None
     if days_left is not None:
@@ -553,7 +586,7 @@ def parse_recharges(data: Any) -> list[Recharge]:
                 date=_iso(parse_date(pick(r, "date", "rechargeDate", "topupDate", "createdAt"))),
                 amount_eur=parse_number(pick(r, "amount", "price", "value", "importe")),
                 msisdn=to_str(pick(r, "msisdn", "phoneNumber")),
-                method=to_str(pick(r, "method", "channel", "type", "paymentMethod")),
+                method=to_str(pick(r, "method", "channel", "operator", "type", "paymentMethod")),
                 raw=r,
             )
         )
@@ -575,7 +608,13 @@ SERVICE_LABELS = {
     "commercialcallsblock": "Commercial call blocking",
     "callsto118": "Calls to 118xx",
     "international": "International calls",
+    # getPackageServicesStatus keys seen in a real prepaid response
+    "callonhold": "Call on hold",
+    "callforwarduncondition": "Unconditional call forwarding",
+    "misscallnotification": "Missed-call notification",
 }
+# Fields of a response envelope, not services (getCallsTo118NumberStatus sends them next to `status`).
+_ENVELOPE_KEYS = {"success", "error", "message", "blockunpaidsuspension"}
 
 
 @dataclass
@@ -599,7 +638,22 @@ def parse_services(*sources: tuple[str, Any]) -> list[Service]:
                 out.append(Service(prefix, SERVICE_LABELS.get(prefix, prefix), b, data))
                 seen.add(prefix)
             continue
+        levels = data.get("status")
+        if isinstance(levels, dict) and _ENVELOPE_KEYS & {str(k).lower() for k in data}:
+            # Real getCallsTo118NumberStatus: {"success": true, "status": {"LOW": true, "MEDIUM": false, …}}.
+            # One entry per level with DIGI's boolean as is; what each level means is not documented.
+            base = SERVICE_LABELS.get(prefix, prefix)
+            for level, v in levels.items():
+                b = to_bool(v)
+                key = f"{prefix}{str(level).lower()}"
+                if b is None or key in seen:
+                    continue
+                seen.add(key)
+                out.append(Service(key, f"{base}: {str(level).lower()}", b, v))
+            continue
         for k, v in data.items():
+            if k.lower() in _ENVELOPE_KEYS:
+                continue
             value = v
             if isinstance(v, dict):
                 value = pick(v, "active", "status", "enabled", "value", "block")

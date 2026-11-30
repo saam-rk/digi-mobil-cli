@@ -196,8 +196,8 @@ always yours to run) and to skip `--reveal` and `--raw` unless you ask.
 
 ## What works and what does not (yet)
 
-Version `0.1.0`, an early one. The automated tests use synthetic responses only; what follows is what has been
-checked by hand with a real account.
+Version `0.1.0`, an early one. Most automated tests use synthetic responses; the prepaid ones also use real
+responses, anonymized. What follows is what has been checked by hand with a real account.
 
 **Checked with a real account**
 
@@ -253,7 +253,7 @@ see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a suppor
 ```bash
 uv sync
 uv run digi                              # the app, from the source
-uv run pytest                            # tests with synthetic responses, never against DIGI
+uv run pytest                            # tests with synthetic and anonymized responses, never against DIGI
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/render_demo.py     # regenerates the screenshots in docs/assets
 ```
