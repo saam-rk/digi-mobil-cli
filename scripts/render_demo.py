@@ -175,4 +175,6 @@ def render_tui(out_dir: Path) -> None:
 
 
 if __name__ == "__main__":
+    # Piped or redirected on Windows, stdout falls back to cp1252 and cannot print "✓".
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     main()
