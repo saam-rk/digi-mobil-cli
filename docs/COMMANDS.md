@@ -63,6 +63,9 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 Prepaid contracts have no invoices: `digi invoices …` only works with postpaid contracts. On a prepaid-only
 account it exits with code 4 and points to `digi recharges`.
 
+The invoice commands have not been checked with a real postpaid account yet: they are built from Mi DIGI's website
+code and tested with synthetic responses. Their help and the app's Invoices section say so too.
+
 ### Invoices as CSV
 
 `digi invoices list --format csv` prints the same invoices (after `-n` and `--status`) as CSV, for a spreadsheet

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Personal-data check on the staged changes. Enable once per clone: git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/.githooks/_python" staged

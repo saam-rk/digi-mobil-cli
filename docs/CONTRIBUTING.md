@@ -4,6 +4,7 @@
 
 ```bash
 uv sync                 # creates .venv with the development dependencies
+git config core.hooksPath .githooks   # once per clone: the personal-data check runs on every commit
 uv run digi --help
 uv run pytest           # tests
 uv run ruff check .     # lint
@@ -32,7 +33,14 @@ tests/
    numbers → `600000001`, names → `First Last`, DNI → `00000000T`, emails → `user@example.com`,
    tokens → `eyJhbGciOiJIUzI1NiJ9.e30.sig`, amounts → round values.
 2. Do not commit `*.har`, `session.json` or the `captures/` folder: they are in `.gitignore`.
-3. Before opening a PR, search the diff: `git diff | grep -Ei "eyJ|[0-9]{8}[A-Z]|6[0-9]{8}|@"`.
+3. Enable the hooks (`git config core.hooksPath .githooks`). `.githooks/pii_check.py` checks the staged changes
+   and the commit message: phone numbers, DNI/NIE (checksum validated), IBANs, personal emails, tokens and files
+   such as `*.har` or `session.json`. It never prints what it found, only where. Synthetic shapes (`600000001`,
+   `00000000T`, `user@example.com`) pass; a line that really is synthetic but trips it can carry `pii:allow`.
+   CI runs the same check over every tracked file (`python .githooks/pii_check.py tree`).
+4. To catch your own data even when it looks synthetic, list it in a file **outside the repository**,
+   `~/.config/digimobil-cli/pii-values.json` (or `$DIGI_PII_VALUES`): `{"values": ["Your Name", "Your street"]}`.
+   The check searches for each value, ignoring case, spaces and dashes.
 
 ## Adding a command
 

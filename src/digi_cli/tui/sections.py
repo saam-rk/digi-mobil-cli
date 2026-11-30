@@ -651,6 +651,7 @@ class InvoicesSection(Section):
             t.append(f" {key} ", style="badge.mobile")
             t.append(f" {label}  ", style="muted")
         t.append("\n  " + tr("PDFs are saved to {folder}", folder=downloads_dir()), style="muted")
+        t.append("\n  " + tr("Not checked with a real postpaid account yet: if something looks wrong, open an issue."))
         self.query_one(".hint", Static).update(t)
 
     def on_select_changed(self, event: Select.Changed) -> None:

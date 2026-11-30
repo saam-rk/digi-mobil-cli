@@ -7,7 +7,11 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 
 ![The digi app: home section](docs/assets/tui-home.svg)
 
-`python ≥ 3.10` · `uv` · `read-only` · `MIT` · **unofficial**
+[![CI](https://github.com/saam-rk/digi-mobil-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/saam-rk/digi-mobil-cli/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
+`uv` · `read-only` · **unofficial**
 
 </div>
 
@@ -17,6 +21,12 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 > **Unofficial** project, unrelated to DIGI Spain Telecom S.L. It uses an internal, undocumented customer-area API
 > **for your own account**. DIGI's terms of use may restrict automated access: you are responsible for how you
 > use it. Read [`docs/RISKS.md`](docs/RISKS.md).
+
+> [!NOTE]
+> **DIGI ends every session 15 minutes after you sign in**, however much you use it, so you will run
+> `digi auth login` often. The CLI never stores your password and cannot renew the session for you
+> ([why](docs/AUTHENTICATION.md)). Prepaid accounts are checked with a real account; **postpaid ones (invoices)
+> are not yet**: see [what works and what does not](#what-works-and-what-does-not-yet).
 
 ## Contents
 
@@ -86,20 +96,19 @@ You need **Git** and **[uv](https://docs.astral.sh/uv/getting-started/installati
 Python (3.10 or later) if you do not have one. The package is not on PyPI: install it from the repository.
 
 ```bash
-git clone https://github.com/saam-rk/digi-mobil-cli.git
-cd digi-mobil-cli
-uv tool install .        # installs the `digi` command for your user
+uv tool install git+https://github.com/saam-rk/digi-mobil-cli   # installs the `digi` command for your user
 digi --version
 ```
 
 If the shell says `digi` is not found, run `uv tool update-shell` and open a new terminal. If you use pipx instead
-of uv, `pipx install .` does the same.
+of uv, `pipx install git+https://github.com/saam-rk/digi-mobil-cli` does the same.
 
-| To… | Run, from the project folder |
-|-----|------------------------------|
-| Update | `git pull`, then `uv tool install --reinstall .` |
+| To… | Run |
+|-----|-----|
+| Update | `uv tool upgrade digimobil-cli` |
 | Uninstall | `digi auth logout` (deletes the saved session), then `uv tool uninstall digimobil-cli` |
-| Try it without installing | `uv sync`, then `uv run digi` |
+| Try it without installing | `uvx --from git+https://github.com/saam-rk/digi-mobil-cli digi` |
+| Run it from a clone | `git clone https://github.com/saam-rk/digi-mobil-cli.git`, then `uv sync` and `uv run digi` |
 
 **Terminals.** Used on Windows Terminal and PowerShell; any modern terminal on macOS or Linux should work. The app
 fits down to 80×24. In the legacy `cmd.exe`, use the commands with `--plain`.
@@ -211,16 +220,14 @@ responses, anonymized. What follows is what has been checked by hand with a real
 
 **Not checked with a real account yet**
 
-- **Postpaid** accounts: invoices (list, estimate, PDF download), and with them the Home billing card.
+- **Postpaid** accounts: invoices (list, estimate, PDF download), and with them the Home billing card. The help of
+  `digi invoices` and the app's Invoices section say so too.
 - `fiber` on an account **with fiber** (speed, router and Wi-Fi). The parser is based on Mi DIGI's website code,
   which may not match every real response ([risk T8](docs/RISKS.md)).
 - The browser sign-in on **macOS and Linux**, and the whole thing on a **server over SSH**, including whether DIGI
   accepts a session created on another network.
 
 **Known limits**
-
-If a command fails with exit 7, `--raw --json` still prints the error, not the original response. For debugging,
-see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a supported read-only endpoint.
 
 - **No username and password sign-in**, by design: you always sign in on DIGI's website.
 - **Firefox is not supported** for the sign-in window. **Edge** on Windows only by explicit request
@@ -232,6 +239,8 @@ see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a suppor
 - **The data is not real-time**: DIGI updates usage with a delay, and the app does not refresh by itself.
 - **No changes to your account** (plans, extras, services): possible future writes, and their safeguards, are in
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **When DIGI's API changes (exit 7)**, `--raw --json` still prints the error, not the original response. To see
+  what an endpoint returns, use [`digi raw PATH`](docs/COMMANDS.md) on a supported read-only endpoint.
 
 ## Documentation
 
@@ -253,6 +262,7 @@ see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a suppor
 
 ```bash
 uv sync
+git config core.hooksPath .githooks      # once per clone: blocks personal data in commits
 uv run digi                              # the app, from the source
 uv run pytest                            # tests with synthetic and anonymized responses, never against DIGI
 uv run ruff check . && uv run ruff format --check .

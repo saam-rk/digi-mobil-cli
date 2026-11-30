@@ -8,6 +8,7 @@ requires-python = ">=3.10"
 authors = [{ name = "sams" }]
 keywords = ["digi", "digimobil", "cli", "mi-digi", "telecom", "usage"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "License :: OSI Approved :: MIT License",
     "Natural Language :: English",
@@ -22,6 +23,12 @@ dependencies = [
     "platformdirs>=4.2,<5",
     "textual>=8,<9",
 ]
+
+[project.urls]
+Homepage = "https://github.com/saam-rk/digi-mobil-cli"
+Source = "https://github.com/saam-rk/digi-mobil-cli"
+Issues = "https://github.com/saam-rk/digi-mobil-cli/issues"
+Changelog = "https://github.com/saam-rk/digi-mobil-cli/blob/main/CHANGELOG.md"
 
 [project.scripts]
 digi = "digi_cli.cli:main"
