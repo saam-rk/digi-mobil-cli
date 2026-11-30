@@ -80,7 +80,7 @@ session, and `digi doctor` exits 1 with its checks when one fails (look for `sta
 | 5 | DIGI returned an error | Say so; suggest trying later |
 | 6 | Network | Say so; check the connection |
 | 7 | DIGI's API changed | Say so; suggest `digi doctor` and opening an issue without personal data |
-| 8 | Blocked, rate-limited or captcha | **Stop.** Do not retry or run other commands. Tell the user to wait or use the website |
+| 8 | Blocked, rate-limited or captcha | **Stop.** Do not retry or run other commands. Tell the user to wait (the message says how long when DIGI said) or use the website |
 
 If `digi` is not found, the CLI is not installed. Tell the user to run `uv tool install .` from the
 digimobil-cli folder; do not try to install it yourself.

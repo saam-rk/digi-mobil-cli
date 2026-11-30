@@ -50,7 +50,7 @@ through stdout and the exit code instead: `digi auth status` (exit 3, `{"logged_
 | 5 | `upstream` | DIGI returned an error. Try later |
 | 6 | `network` | No connection, DNS or timeout |
 | 7 | `api_changed` | DIGI's response has an unexpected shape |
-| 8 | `blocked` | 403, 429 or captcha. Stop: do not retry |
+| 8 | `blocked` | 403, 429 or captcha. Stop: do not retry. `details.retry_after_s`, when present, is how long DIGI asked to wait (seconds) |
 | 130 | `cancelled` | `auth login`: the person closed the window or pressed Ctrl+C. The saved session is unchanged |
 
 ## Shared objects
