@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
@@ -222,7 +223,11 @@ class DigiService:
 
     # -- usage ----------------------------------------------------------------------
     def usage(self, line: Line) -> Usage:
-        return self._cached(f"usage:{line.id}", lambda c: parse_usage(c.mobile_details(line.id, line.is_prepaid), line))
+        # Usage enriches its line with detail fields; keep the cached contract catalog unchanged.
+        return self._cached(
+            f"usage:{line.id}",
+            lambda c: parse_usage(c.mobile_details(line.id, line.is_prepaid), replace(line)),
+        )
 
     def home(self) -> dict[str, Any]:
         """Same content as ``digi home``: soft-fails per item, except for session/blocking errors."""
