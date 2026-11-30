@@ -120,7 +120,7 @@ It waits for you to paste the session.
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
 > The expiry is read instead from the `midigi_bearer` cookie, a JWT whose `exp` ends the session 15 minutes after
-> sign-in. A session without that cookie (the `midigi` cookie alone, or a bare token) has no known expiry: the
+> sign-in (see *How long the session lasts*). A session without that cookie (the `midigi` cookie alone, or a bare token) has no known expiry: the
 > first `401` will tell you to sign in again.
 
 Other ways:
@@ -137,6 +137,32 @@ The CLI accepts any of these formats and works out which one it is:
 - Value of the `midigi` cookie (URL-encoded JSON, or plain JSON).
 - A bare token (a JWT or an opaque value). In that case it also asks for the `uuid` (`--uuid`). Without the rest of
   the cookies DIGI will probably reject it.
+
+## How long the session lasts
+
+Observed on a real account (2026-11-30). The saved cookies were read offline, with no request to DIGI:
+
+| Cookie | What it is | Lifetime |
+|--------|------------|----------|
+| `midigi` | URL-encoded JSON with `uuid` and the opaque `token` | The cookie lasts about 24 days, but alone it gets a 401 |
+| `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), probably `httpOnly` | 15 minutes from sign-in |
+| `midigi_device` | JWT that seems to identify the device used to sign in (claims `uuid`, `code`, `iat`, `exp`) | 60 days |
+
+**The CLI tests are consistent with a 15-minute session**, the lifetime of `midigi_bearer`. A request at minute 10
+was accepted, and one at minute 20 was rejected whether or not the expired `midigi_bearer` was sent. The website
+seemed to stay signed in past 15 minutes during use (its requests then carried no `midigi_bearer`), by a mechanism
+that was not identified. An idle tab was signed out. A new sign-in did not end an older session.
+
+Known limits:
+
+- `digi auth status` reads the expiry from `midigi_bearer` offline and says when the session ends (`expires_at`,
+  `expires_in_minutes`). After that, commands fail with `auth_expired` without asking DIGI.
+- Mi DIGI's main JavaScript bundle has no refresh token, renewal call or inactivity timer: on a 401 the website
+  signs out.
+- The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
+
+So run what you need within 15 minutes of signing in. `digi watch usage` is on hold for the same reason
+(`ROADMAP.md`, 0.2).
 
 ## On a server or over SSH (no desktop)
 
