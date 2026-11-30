@@ -2,6 +2,15 @@
 
 ## Unreleased (experiment)
 
+- Spanish. The CLI and the app speak English (the default) or Spanish: `digi config set language es`, the new
+  **Settings** section of the app (key `0`; also language, default line and default contract, saved for the
+  commands too), `ctrl+l` on the app's sign-in screen, or `DIGI_LANG=es` for one run (it wins over the setting).
+  The help, panels, tables, notes, errors, dates (`30 nov 2026`) and amounts (`38,50 €`) follow the language, and
+  the app redraws itself at once without asking DIGI again. JSON (including `warnings` and JSON errors), CSV and
+  exit codes never change with the language. `config show` gains the `language` key; `config set language` accepts
+  `en` or `es` (exit 2 otherwise). The Account section's settings card moved to Settings. In English, a few counts
+  now use the singular (`1 day left`, `1 invoice`).
+
 - `digi services` and the app name each 118xx level by its cost, as Mi DIGI does in "Servicios Premium": low (under
   €0.50/min), medium (€0.50–1.25/min) and high (over €1.25/min), before indirect taxes. `active: true` means calls to
   that level are allowed. Keys are unchanged (`callsto118low`, `callsto118medium`, `callsto118high`). Checked against

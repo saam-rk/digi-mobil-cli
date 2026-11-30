@@ -42,6 +42,20 @@ tests/
 4. Synthetic fixture and a test in `tests/`.
 5. Document it in `docs/COMMANDS.md`.
 
+## Text for people and translations
+
+The code is written in English. Every text a person reads goes through `digi_cli.i18n`:
+
+- `tr("No line «{query}» found.", query=query)`: never an f-string, so the whole sentence can be translated with
+  its placeholders. Text from DIGI is passed as a value, never as the template.
+- `ntr("{n} product", "{n} products", n)` for counts, `mark("…")` for a text defined in one place (a dict, a
+  constant) and translated with `tr` where it is shown, and `tr_in("session", "active")` when Spanish needs a
+  different word depending on what it describes.
+- Command docstrings and option `help` are translated when the CLI runs: just write them in English.
+- Add the Spanish text to `src/digi_cli/locales/es.py`. `tests/test_i18n.py` fails if a marked text has no
+  translation, if a translation is no longer used, or if placeholders or Rich tags differ.
+- JSON and CSV must not change with the language: the active language is English while the CLI writes JSON.
+
 Write commands must follow the safeguards in `ROADMAP.md`.
 
 ## Manual tests of the browser sign-in
