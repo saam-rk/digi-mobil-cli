@@ -276,7 +276,7 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 |-------|------|---------|
 | `line` | Line | The line queried |
 | `services` | [Service] | One per service DIGI reports |
-| `services[].key` | string | Identifier. **Open-ended**: `voicemail`, `callonhold`, `callforwarduncondition`, `misscallnotification`, `commercialcallsblock`, `callsto118`… When DIGI reports calls to 118xx by level, there is one entry per level (`callsto118low`, `callsto118medium`, `callsto118high`) with DIGI's value as is: what each level means is not documented |
+| `services[].key` | string | Identifier. **Open-ended**: `voicemail`, `callonhold`, `callforwarduncondition`, `misscallnotification`, `commercialcallsblock`, `callsto118`… When DIGI reports calls to 118xx by level, there is one entry per level (`callsto118low`, `callsto118medium`, `callsto118high`) with DIGI's value as is. They are the switches of "Servicios Premium" in Mi DIGI, by extra cost per minute before indirect taxes: `low` under €0.50, `medium` €0.50–1.25, `high` over €1.25. `active: true` means calls to that level are allowed |
 | `services[].label` | string | Readable name |
 | `services[].active` | bool \| null | The service is on |
 
