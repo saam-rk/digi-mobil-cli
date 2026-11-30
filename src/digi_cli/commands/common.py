@@ -11,6 +11,7 @@ from typing import Any, NoReturn, TypeVar
 
 import httpx
 import typer
+from rich.markup import escape
 from typer.exceptions import TyperException
 
 from digi_cli import config, output, session
@@ -45,15 +46,7 @@ def guard(fn: F) -> F:
         except OSError as exc:
             _fail(_os_error(exc))
         except Exception as exc:
-            if output.STATE.verbose:
-                traceback.print_exc(file=sys.stderr)
-            # The exception text is not shown: it could carry pieces of a DIGI response.
-            _fail(
-                DigiError(
-                    f"Unexpected error ({type(exc).__name__}).",
-                    hint="Run it again with --verbose to see the traceback, and report it without personal data.",
-                )
-            )
+            _fail(_unexpected(exc))
 
     return wrapper  # type: ignore[return-value]
 
@@ -64,10 +57,21 @@ def _fail(exc: DigiError) -> NoReturn:
 
 
 def _os_error(exc: OSError) -> DigiError:
-    where = f" «{exc.filename}»" if exc.filename else ""
-    reason = exc.strerror or type(exc).__name__
+    reason = exc.strerror or type(exc).__name__  # the OS's own words, never DIGI's
+    if not exc.filename:  # e.g. a closed pipe (`digi … | head`): no path to check
+        return DigiError(f"System error: {reason}.")
     hint = "Check that the path exists and that you can write to it."
-    return DigiError(f"Could not use{where}: {reason}.", hint=hint)
+    return DigiError(f"Could not use «{exc.filename}»: {reason}.", hint=hint)
+
+
+def _unexpected(exc: Exception) -> DigiError:
+    if output.STATE.verbose:
+        traceback.print_exc(file=sys.stderr)
+    # The exception text is not shown: it could carry pieces of a DIGI response.
+    return DigiError(
+        f"Unexpected error ({type(exc).__name__}).",
+        hint="Run it again with --verbose to see the traceback, and report it without personal data.",
+    )
 
 
 @contextmanager
@@ -106,8 +110,9 @@ def _digits(s: str) -> str:
 
 def _stale_default(key: str, value: str, problem: str, used: str) -> None:
     """Tell a person (never a script: ``note`` is silent with JSON) that a saved default was not used."""
+    # ``note`` prints Rich markup: the saved value and DIGI's names must not be read as tags.
     output.note(
-        f"! The saved {key} «{value}» {problem}; using {used}.\n"
+        f"! The saved {key} «{escape(value)}» {problem}; using {escape(used)}.\n"
         f"  Change it with `digi config set {key} …` or remove it with `digi config unset {key}`.",
         "warn",
     )

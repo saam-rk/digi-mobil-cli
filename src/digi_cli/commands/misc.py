@@ -84,7 +84,7 @@ def doctor() -> None:
             days = info.get("expires_in_days")
             if days is None:
                 # Real Mi DIGI tokens are opaque: only the Connection check below can tell whether DIGI accepts it.
-                add("Session", "ok", f"expiry unknown, DIGI's token does not say ({info['source']})")
+                add("Session", "ok", f"saved, expiry unknown ({info['source']})")
             else:
                 add("Session", "ok" if days > 2 else "warn", f"expires in {days} days ({info['source']})")
         private = session.file_is_private(config.session_path())

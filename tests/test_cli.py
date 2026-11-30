@@ -456,6 +456,14 @@ def test_file_system_errors_give_a_json_error(fake, monkeypatch) -> None:
     err = json.loads(r.stderr)["error"]
     assert err["code"] == "error" and "Permission denied" in err["message"] and "session.json" in err["message"]
 
+    def full(sess: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(session, "save", full)
+    r = run("--json", "auth", "import", "--stdin", "--no-verify", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 1
+    assert json.loads(r.stderr)["error"]["message"] == "System error: No space left on device."
+
 
 def test_a_bug_gives_a_json_error_without_its_text(fake, logged_in, monkeypatch) -> None:
     from digi_cli.commands import account
@@ -494,6 +502,17 @@ def test_a_saved_default_line_that_is_gone_falls_back_with_a_note(fake, logged_i
     assert "saved default_line «699999999» is not in this account; using 600000001" in r.stderr
     assert "digi config unset default_line" in r.stderr
     assert run("--json", "usage", "699999999").exit_code == 4
+
+
+def test_the_stale_default_note_shows_brackets_as_typed(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    contracts = load("contracts.json")
+    contracts["data"]["getUserContracts"][0]["packages"][0]["alias"] = "Móvil [casa]"
+    fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=contracts)
+    config.save_settings({"default_line": "[/x]"})  # Rich markup would read it as a closing tag
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0, r.stderr
+    assert "«[/x]»" in r.stderr and "(Móvil [casa])" in r.stderr
 
 
 def test_a_saved_default_contract_that_cannot_bill_falls_back_with_a_note(fake, logged_in, monkeypatch) -> None:
