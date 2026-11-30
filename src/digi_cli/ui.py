@@ -140,6 +140,12 @@ def line_badges(line: Line) -> Text:
 SESSION_MINUTES = 15  # lifetime of a Mi DIGI session (the `midigi_bearer` JWT), observed on a real account
 
 
+def session_left_fraction(minutes: float) -> float:
+    """How full the expiry bar is: against the 15 minutes of a session, or 24 days for a long-lived JWT token."""
+    scale = SESSION_MINUTES if minutes <= 1440 else 24 * 1440
+    return min(max(minutes / scale, 0.0), 1.0)
+
+
 def bar(fraction: float, stops: list[str], width: int = BAR_WIDTH) -> Text:
     """Progress bar with a gradient. ``fraction`` is the filled part (0..1)."""
     fraction = max(0.0, min(1.0, fraction))
@@ -721,9 +727,7 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         expires = Text("unknown (DIGI's token does not say)", style="muted")
     else:
         stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
-        # A real session lasts 15 minutes (`midigi_bearer`); a long-lived JWT token is measured against 24 days.
-        scale = SESSION_MINUTES if minutes <= 1440 else 24 * 1440
-        expires = Text.assemble(bar(min(max(minutes / scale, 0), 1), stops, 20), f"  {fmt_time_left(minutes)}")
+        expires = Text.assemble(bar(session_left_fraction(minutes), stops, 20), f"  {fmt_time_left(minutes)}")
     rows = [
         ("Status", status),
         ("Expires", expires),

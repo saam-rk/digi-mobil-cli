@@ -49,6 +49,7 @@ from digi_cli.ui import (
     kv_grid,
     line_badges,
     now_hm,
+    session_left_fraction,
     sparkline,
     status_dot,
     table,
@@ -1108,10 +1109,8 @@ class AccountSection(Section):
             if minutes is None:
                 expires: Any = Text("unknown (DIGI's token does not say)", style="muted")
             else:
-                frac = min(max(minutes / 1440 / 24, 0), 1)
-                expires = Text.assemble(
-                    bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_time_left(minutes)}"
-                )
+                stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+                expires = Text.assemble(bar(session_left_fraction(minutes), stops, 20), f"  {fmt_time_left(minutes)}")
             if not s.get("logged_in"):
                 state = Text("● expired", style="err")
             elif acc is not None:  # DIGI answered with this session
