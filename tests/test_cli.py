@@ -539,3 +539,13 @@ def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) 
     monkeypatch.setenv("DIGI_UUID", UUID)
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
     assert row["status"] == "warn" and "expires in 0.0 days" in row["detail"]
+
+
+def test_the_latest_invoice_card_suggests_a_command_that_works(fake, logged_in, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    r = run("--pretty", "--plain", "invoices", "last")
+    assert "digi invoices download -c 500001" in r.stdout and "--last" not in r.stdout
+    monkeypatch.chdir(tmp_path)
+    r = run("--json", "invoices", "download", "-c", "500001")
+    assert r.exit_code == 0, r.stderr
+    assert js(r)["invoice"]["id"] == js(run("--json", "invoices", "last"))["invoice"]["id"]

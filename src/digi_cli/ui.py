@@ -490,7 +490,8 @@ def render_invoice(console: Console, data: dict[str, Any]) -> None:
         ("Invoice", inv.id),
         ("Amount", Text(fmt_eur(inv.amount_eur), style="digi.accent")),
         ("Status", invoice_status(inv)),
-        ("PDF", "available · digi invoices download --last" if inv.has_pdf else None),
+        # Without an ID, `invoices download` takes the latest invoice of the contract: this one.
+        ("PDF", f"available · digi invoices download -c {data['contract'].id}" if inv.has_pdf else None),
     ]
     if inv.detail_urls:
         rows.append(("Usage breakdown", f"{len(inv.detail_urls)} PDF · --details"))
