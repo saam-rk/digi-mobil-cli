@@ -140,9 +140,9 @@ def line_badges(line: Line) -> Text:
 SESSION_MINUTES = 15  # lifetime of a Mi DIGI session (the `midigi_bearer` JWT), observed on a real account
 
 
-def session_left_fraction(minutes: float) -> float:
-    """How full the expiry bar is: against the 15 minutes of a session, or 24 days for a long-lived JWT token."""
-    scale = SESSION_MINUTES if minutes <= 1440 else 24 * 1440
+def session_left_fraction(minutes: float, *, expires_with_bearer: bool) -> float:
+    """Use a fixed scale for each expiry source so the bar never fills up as time passes."""
+    scale = SESSION_MINUTES if expires_with_bearer else 24 * 1440
     return min(max(minutes / scale, 0.0), 1.0)
 
 
@@ -706,7 +706,7 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
 # -- auth, doctor, config, theme ---------------------------------------------------------
 
 
-def render_auth_status(console: Console, d: dict[str, Any]) -> None:
+def render_auth_status(console: Console, d: dict[str, Any], *, expires_with_bearer: bool = False) -> None:
     env = d.get("source") == "env"
     if not d.get("logged_in"):
         rejected = d.get("verified") is False  # `--check` asked DIGI and it said no
@@ -727,7 +727,8 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         expires = Text("unknown (DIGI's token does not say)", style="muted")
     else:
         stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
-        expires = Text.assemble(bar(session_left_fraction(minutes), stops, 20), f"  {fmt_time_left(minutes)}")
+        fraction = session_left_fraction(minutes, expires_with_bearer=expires_with_bearer)
+        expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
     rows = [
         ("Status", status),
         ("Expires", expires),

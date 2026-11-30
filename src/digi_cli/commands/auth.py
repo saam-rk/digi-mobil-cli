@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -226,7 +227,7 @@ def status(
             data |= {"logged_in": False, "verified": False}
         else:
             data["verified"] = True
-    output.emit(data, render_auth_status)
+    output.emit(data, partial(render_auth_status, expires_with_bearer=sess.expires_with_bearer))
     if not data["logged_in"]:
         raise typer.Exit(3)
 

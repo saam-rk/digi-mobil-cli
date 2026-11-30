@@ -80,18 +80,16 @@ def doctor() -> None:
     if sess is None and not any(c["name"] == "Session" for c in checks):
         add("Session", "fail", "no session · digi auth login")
     elif sess is not None:
-        info = sess.public_dict()
-        if sess.is_expired:
+        seconds = sess.seconds_left()
+        if seconds is None:
+            # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
+            add("Session", "ok", f"saved, expiry unknown ({sess.source})")
+        elif seconds <= 0:
             add("Session", "fail", "expired · digi auth login")
         else:
-            minutes = info.get("expires_in_minutes")
-            if minutes is None:
-                # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
-                add("Session", "ok", f"saved, expiry unknown ({info['source']})")
-            else:
-                # A real session lasts 15 minutes: warn only when it is about to end, or every check would warn.
-                status = "ok" if minutes > SESSION_WARN_MINUTES else "warn"
-                add("Session", status, f"expires in {fmt_time_left(minutes)} ({info['source']})")
+            # Compare before rounding for display so the warning starts at exactly five minutes.
+            status = "warn" if seconds <= SESSION_WARN_MINUTES * 60 else "ok"
+            add("Session", status, f"expires in {fmt_time_left(seconds / 60)} ({sess.source})")
         private = session.file_is_private(config.session_path())
         if private is False:
             add("session.json permissions", "warn", "readable by other users · chmod 600")

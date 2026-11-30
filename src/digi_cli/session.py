@@ -45,7 +45,16 @@ class Session:
         if self.expires_at:
             with contextlib.suppress(ValueError):
                 return datetime.fromisoformat(self.expires_at.replace("Z", "+00:00"))
-        return jwt_expiry(self.token) or jwt_expiry(self.cookies.get(BEARER_COOKIE, ""))
+        return jwt_expiry(self.token) or self._bearer_expiry()
+
+    def _bearer_expiry(self) -> datetime | None:
+        return jwt_expiry(self.cookies.get(BEARER_COOKIE, ""))
+
+    @property
+    def expires_with_bearer(self) -> bool:
+        """Whether the displayed expiry belongs to Mi DIGI's short-lived bearer cookie."""
+        bearer_expiry = self._bearer_expiry()
+        return bearer_expiry is not None and jwt_expiry(self.token) is None and self.expires == bearer_expiry
 
     @property
     def is_expired(self) -> bool:

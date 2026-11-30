@@ -1083,6 +1083,7 @@ class AccountSection(Section):
             "account": account,
             "account_error": error,
             "session": sess.public_dict() if sess else None,
+            "expires_with_bearer": sess.expires_with_bearer if sess else False,
             "source": sess.source if sess else None,
             "settings": {k: config.load_settings().get(k) for k in config.SETTINGS_KEYS},
         }
@@ -1106,11 +1107,14 @@ class AccountSection(Section):
         s = d["session"]
         if s:
             minutes = s.get("expires_in_minutes")
-            if minutes is None:
-                expires: Any = Text("unknown (DIGI's token does not say)", style="muted")
+            if not s.get("logged_in"):
+                expires: Any = Text("already expired", style="err")
+            elif minutes is None:
+                expires = Text("unknown (DIGI's token does not say)", style="muted")
             else:
                 stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
-                expires = Text.assemble(bar(session_left_fraction(minutes), stops, 20), f"  {fmt_time_left(minutes)}")
+                fraction = session_left_fraction(minutes, expires_with_bearer=d["expires_with_bearer"])
+                expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
             if not s.get("logged_in"):
                 state = Text("● expired", style="err")
             elif acc is not None:  # DIGI answered with this session

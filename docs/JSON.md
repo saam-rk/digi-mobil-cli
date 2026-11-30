@@ -334,7 +334,7 @@ outage), stdout is empty and stderr carries that error with its own exit code: i
 | `imported_at` | string \| null | When the session was imported |
 | `expires_at` | string \| null | Expiry: the `exp` of the token if it is a JWT, otherwise of the `midigi_bearer` cookie. `null` when neither says |
 | `expires_in_days` | number \| null | Days until `expires_at`, one decimal (`0.0` for a 15-minute session) |
-| `expires_in_minutes` | number \| null | Minutes until `expires_at`, one decimal. Negative once it has passed |
+| `expires_in_minutes` | number \| null | Minutes until `expires_at`, one decimal. Can round to zero just before or after expiry; use `logged_in` for status |
 
 Without a session it prints only `{"logged_in": false}`, with or without `--check`.
 

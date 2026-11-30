@@ -120,8 +120,8 @@ It waits for you to paste the session.
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
 > The expiry is read instead from the `midigi_bearer` cookie, a JWT whose `exp` ends the session 15 minutes after
-> sign-in (see *How long the session lasts*). A session without that cookie (the `midigi` cookie alone, or a bare token) has no known expiry: the
-> first `401` will tell you to sign in again.
+> sign-in (see *How long the session lasts*). If you import only the opaque token or its `midigi` cookie, the
+> expiry is unknown: the first `401` will tell you to sign in again.
 
 Other ways:
 
@@ -156,7 +156,7 @@ that was not identified. An idle tab was signed out. A new sign-in did not end a
 Known limits:
 
 - `digi auth status` reads the expiry from `midigi_bearer` offline and says when the session ends (`expires_at`,
-  `expires_in_minutes`). After that, commands fail with `auth_expired` without asking DIGI.
+  `expires_in_minutes`). After that, commands that need the session fail with `auth_expired` without asking DIGI.
 - Mi DIGI's main JavaScript bundle has no refresh token, renewal call or inactivity timer: on a 401 the website
   signs out.
 - The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
@@ -231,8 +231,9 @@ digi auth logout     # deletes session.json
 ```
 
 `auth status` reads the expiry from the `midigi_bearer` cookie (or from the token, if it is a JWT) and shows it in
-minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3) and every other
-command fails with `auth_expired` (exit 3) without contacting DIGI; `--check` does not ask DIGI either. Without
-`midigi_bearer` the expiry is unknown and only a `401` (or `--check`) tells.
+minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3), and account
+commands such as `usage` fail with `auth_expired` (exit 3) without contacting DIGI. `--check` skips the request,
+`doctor` reports a failed Session check (exit 1), and `auth logout` still works. If neither source gives an expiry,
+only a request to DIGI (for example, `--check`) can tell whether it still accepts the session.
 
 `logout` **only deletes the local session**. To invalidate the token on the server, sign out from the website.
