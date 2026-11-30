@@ -210,7 +210,8 @@ class DigiClient:
             if retry:
                 details["retry_after_s"] = retry
             kind = "rate-limited the requests" if status == 429 else "rejected the request (403)"
-            raise Blocked(f"DIGI {kind}.", details=details)
+            wait = f" and asked to wait {fmt_wait(retry)}" if retry else ""
+            raise Blocked(f"DIGI {kind}{wait}.", details=details)
         if status == 404:
             raise NotFound("DIGI cannot find that resource (404).", details={"status": status})
         detail = {"status": status}
@@ -318,6 +319,15 @@ def _retry_after(resp: httpx.Response) -> float | None:
         return float(value) if value else None
     except ValueError:
         return None
+
+
+def fmt_wait(seconds: float) -> str:
+    """A ``Retry-After`` for people: ``45 s``, ``10 min``, ``2 h``."""
+    if seconds < 90:
+        return f"{max(round(seconds), 1)} s"
+    if seconds < 90 * 60:
+        return f"{round(seconds / 60)} min"
+    return f"{seconds / 3600:.1f}".removesuffix(".0") + " h"
 
 
 def debug_logger(stream: Any = None) -> Callable[[str], None]:

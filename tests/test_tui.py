@@ -295,6 +295,29 @@ def test_block_stops_requests_from_already_queued_sections(fake, logged_in) -> N
     run_app(scenario, settle_first=False)
 
 
+def test_r_waits_for_the_retry_after_digi_asked_for(fake, logged_in, monkeypatch) -> None:
+    from digi_cli.tui import service as service_module
+
+    now = [1000.0]
+    monkeypatch.setattr(service_module, "_monotonic", lambda: now[0])
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "600"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        text = body(app, "home")
+        assert "asked to wait 10 min" in text and "can be asked again at" in text
+        assert "Press r" not in text and "press r" not in text
+        before = len(fake.calls)
+        await press(app, pilot, "r")
+        assert len(fake.calls) == before  # DIGI said 10 minutes: r does not ask earlier
+        now[0] += 601
+        fake.overrides.pop("/v2/getUserContracts")
+        await press(app, pilot, "r")
+        assert len(fake.calls) > before
+        assert "asked to wait" not in body(app, "home")
+
+    run_app(scenario)
+
+
 def test_default_line_must_match_section_kind(fake, logged_in) -> None:
     config.save_settings({"default_line": "9001"})
     service = DigiService()

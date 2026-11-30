@@ -134,3 +134,12 @@ def test_redaction_helpers() -> None:
 )
 def test_blocklist(path, blocked) -> None:
     assert ep.is_blocked(path) is blocked
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"), [(0.2, "1 s"), (45, "45 s"), (600, "10 min"), (5400, "1.5 h"), (7200, "2 h")]
+)
+def test_fmt_wait(seconds: float, text: str) -> None:
+    from digi_cli.api.client import fmt_wait
+
+    assert fmt_wait(seconds) == text

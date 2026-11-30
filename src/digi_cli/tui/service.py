@@ -8,9 +8,10 @@ on a timer: data is loaded when a section is opened and refreshed only when the 
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -52,6 +53,11 @@ def is_fatal(exc: DigiError) -> bool:
     return exc.exit_code in (3, 8)
 
 
+def _monotonic() -> float:
+    """The clock for DIGI's ``Retry-After`` (the tests move it forward)."""
+    return time.monotonic()
+
+
 class Cancelled(Exception):
     """The worker that asked for this was cancelled while it waited for its turn: skip the request."""
 
@@ -78,6 +84,9 @@ class DigiService:
         self._state = threading.Lock()
         self._client: DigiClient | None = None
         self._blocked: Blocked | None = None
+        # When DIGI's Retry-After ends: monotonic, to gate refreshes, and the wall clock, to show it.
+        self._retry_deadline: float | None = None
+        self._retry_at: datetime | None = None
         self._cache: dict[str, Any] = {}
         self._generation = 0  # bumped on every clear: answers to older requests are not cached
 
@@ -99,6 +108,18 @@ class DigiService:
         with self._state:
             return self._blocked
 
+    def retry_at(self) -> datetime | None:
+        """The local time DIGI said it can be asked again (its ``Retry-After``), or None if it did not say."""
+        with self._state:
+            return self._retry_at if self._blocked is not None else None
+
+    def retry_wait(self) -> float:
+        """Seconds left of DIGI's ``Retry-After``; 0 when it has passed or DIGI gave none."""
+        with self._state:
+            if self._blocked is None or self._retry_deadline is None:
+                return 0.0
+            return max(self._retry_deadline - _monotonic(), 0.0)
+
     @contextmanager
     def _request(self) -> Iterator[None]:
         with self._requests:
@@ -114,21 +135,31 @@ class DigiService:
                     # be created until this worker releases _requests.
                     if self._client is not None:
                         self._blocked = exc
+                        retry = exc.details.get("retry_after_s")
+                        if isinstance(retry, (int, float)) and retry > 0:
+                            self._retry_deadline = _monotonic() + retry
+                            self._retry_at = datetime.now() + timedelta(seconds=retry)
                 raise
+
+    def _unblock(self) -> None:
+        """Call with ``_state`` held."""
+        self._blocked = None
+        self._retry_deadline = None
+        self._retry_at = None
 
     def clear_cache(self) -> None:
         """Forget every answer. Never blocks: safe on the UI thread."""
         with self._state:
             self._cache.clear()
             self._generation += 1
-            self._blocked = None
+            self._unblock()
 
     def reset(self) -> None:
         """Forget the client and every answer (login, logout, expired session). Never blocks."""
         with self._state:
             self._cache.clear()
             self._generation += 1
-            self._blocked = None
+            self._unblock()
             old, self._client = self._client, None
         if old is not None:
             # Close it once whatever request is using it has finished, off the UI thread.

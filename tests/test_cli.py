@@ -558,3 +558,12 @@ def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
     # A contract of unknown type that turns out to be prepaid is not a failure.
     fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(400, json={"_error": {"message": 2037}})
     assert js(run("--json", "home"))["warnings"] == []
+
+
+def test_a_retry_after_is_part_of_the_blocked_message(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "600"})
+    r = run("--json", "lines")
+    assert r.exit_code == 8
+    err = json.loads(r.stderr)["error"]
+    assert err["message"] == "DIGI rate-limited the requests and asked to wait 10 min."
+    assert err["details"]["retry_after_s"] == 600
