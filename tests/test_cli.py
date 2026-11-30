@@ -713,6 +713,7 @@ def test_auth_status_shows_the_minutes_left_from_midigi_bearer(fake, monkeypatch
     assert 9.8 < data["expires_in_minutes"] <= 10 and data["expires_in_days"] == 0.0
     r = run("--pretty", "--plain", "auth", "status")
     assert r.exit_code == 0 and "10 min" in r.stdout and "days" not in r.stdout
+    assert "#" * 13 + "-" * 7 in r.stdout  # the bar measures the 15 minutes of a session, not 24 days
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
     assert row["status"] == "ok" and row["detail"] == "expires in 10 min (file)"  # a fresh 15-minute session is normal
 
