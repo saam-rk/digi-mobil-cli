@@ -449,7 +449,8 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
         )
         parts.append(per)
 
-    if u.allowances:
+    # National data alone only repeats the headline figure (postpaid and unlimited lines).
+    if any(a.measure != "data" or a.category != "NATIONAL" for a in u.allowances):
         parts.append(Text(""))
         parts.append(allowances_grid(u.allowances))
 

@@ -276,6 +276,9 @@ def test_pretty_usage_shows_the_breakdown(fake, logged_in) -> None:
     expected = ("Roaming data", "19 GB / 19.26 GB", "Calls to DIGI", "Unlimited", "100 / 100 min", "1,000 / 1,000 SMS")
     for text in expected:
         assert text in r.stdout, text
+    # A postpaid line gets only national data: the card does not repeat the headline as a breakdown.
+    r = run("--pretty", "--plain", "usage")
+    assert r.exit_code == 0 and "available" in r.stdout and "National data" not in r.stdout
 
 
 def test_filtered_lines_keep_the_number_used_as_line(fake, logged_in) -> None:

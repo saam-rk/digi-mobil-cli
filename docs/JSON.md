@@ -145,7 +145,7 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
 | `balance_eur` | number \| null | Balance (prepaid) |
 | `is_blocked` | bool \| null | The line is blocked |
 | `extra_charges_eur` | object | Out-of-plan spending this period, by type. **Open-ended keys** (`call`, `sms`, `data`… as DIGI sends them) |
-| `allowances` | [Allowance] | Breakdown by data, calls and SMS, national and roaming. May hold only national data (see below) |
+| `allowances` | [Allowance] | Breakdown by data, calls and SMS, national and roaming. May hold only national data (see below); the example mixes in entries seen in a prepaid response |
 | `fetched_at` | string | When the CLI asked DIGI (UTC) |
 
 Bucket:
