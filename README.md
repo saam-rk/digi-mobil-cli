@@ -2,10 +2,10 @@
 
 # digimobil-cli
 
-**Your Mi DIGI in the terminal.** Usage, invoices, lines and top-ups for **DIGI Mobil Spain**,
-with DIGI's colors for humans and JSON for scripts and agents.
+**Your Mi DIGI in the terminal.** Data left, invoices, lines and top-ups for **DIGI Mobil Spain**,
+in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 
-![digi home](docs/assets/home.svg)
+![The digi app: home section](docs/assets/tui-home.svg)
 
 `python ≥ 3.10` · `uv` · `read-only` · `MIT` · **unofficial**
 
@@ -18,14 +18,128 @@ with DIGI's colors for humans and JSON for scripts and agents.
 > **for your own account**. DIGI's terms of use may restrict automated access: you are responsible for how you
 > use it. Read [`docs/RISKS.md`](docs/RISKS.md).
 
-## What it does
+## Contents
 
-Run `digi` on its own for the **interactive app**: a menu with every section, navigable with the keyboard
-(`1`…`9`, arrows, `enter`) or the mouse, and a sign-in screen if you have no session yet. Every section is
-also a command for scripts and agents:
+- [The app](#the-app)
+- [Installation](#installation)
+- [Signing in](#signing-in)
+- [How it works](#how-it-works)
+- [Commands for scripts and agents](#commands-for-scripts-and-agents)
+- [What works and what does not (yet)](#what-works-and-what-does-not-yet)
+- [Documentation](#documentation) · [Development](#development) · [License](#license)
+
+## The app
+
+Run `digi` on its own in a terminal and the app opens: a sidebar with every section of your account, which you can
+use with the keyboard or the mouse. If you have no session yet, it opens on the sign-in screen.
+
+| Section | What you see |
+|---------|--------------|
+| **Home** | Data left on each mobile, your other products (fiber, TV) and the latest invoice |
+| **Usage** | Plan, rollover and extra GB, the billing period, days left and out-of-plan spending |
+| **Invoices** | Estimated next invoice, latest one, trend and history. Downloads the PDF |
+| **Top-ups** | Prepaid top-ups: the latest one and the history |
+| **Lines** | Every product of every contract. `enter` opens a line |
+| **Services & PUK** | Voicemail, call waiting, roaming, commercial call blocking… and the PUK, masked until you ask |
+| **Fiber** | Speed, status, router and Wi-Fi |
+| **Notifications** | Mi DIGI notifications |
+| **Account** | Your account details |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/tui-usage.svg" alt="Usage section: plan, rollover and extra GB with bars and the billing period"></td>
+    <td width="50%"><img src="docs/assets/tui-invoices.svg" alt="Invoices section: next invoice, latest one, trend and history table"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Usage</b>: what is left and until when</td>
+    <td align="center"><b>Invoices</b>: estimate, history and PDF</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/tui-lines.svg" alt="Lines section: table with mobile, fiber and TV products"></td>
+    <td width="50%"><img src="docs/assets/tui-login.svg" alt="Sign-in screen with the Sign in with browser button and the paste option"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Lines</b>: every product, by contract</td>
+    <td align="center"><b>Sign-in</b>: browser window or paste</td>
+  </tr>
+</table>
+
+<sub>Screenshots made with synthetic data (`scripts/render_demo.py`), never with a real account.</sub>
+
+### Keys
+
+| Key | What it does |
+|-----|--------------|
+| `1` … `9` | Go to a section (the numbers are in the menu) |
+| `↑` `↓` `enter` | Move and open in the menu, the tables and the lists |
+| `tab` / `esc` | Move between the menu and the content / back to the menu |
+| `r` | Refresh: ask DIGI again (nothing refreshes by itself) |
+| `d` / `o` | Invoices: download the selected PDF / open the last one |
+| `p` | Services & PUK: show or hide the PUK |
+| `ctrl+p` | Command palette: every action, searchable |
+| `?` / `q` | Help / quit |
+
+## Installation
+
+You need **Git** and **[uv](https://docs.astral.sh/uv/getting-started/installation/)**. uv downloads a suitable
+Python (3.10 or later) if you do not have one. The package is not on PyPI: install it from the repository.
+
+```bash
+git clone https://github.com/saam-rk/digi-mobil-cli.git
+cd digi-mobil-cli
+uv tool install .        # installs the `digi` command for your user
+digi --version
+```
+
+If the shell says `digi` is not found, run `uv tool update-shell` and open a new terminal. If you use pipx instead
+of uv, `pipx install .` does the same.
+
+| To… | Run, from the project folder |
+|-----|------------------------------|
+| Update | `git pull`, then `uv tool install --reinstall .` |
+| Uninstall | `digi auth logout` (deletes the saved session), then `uv tool uninstall digimobil-cli` |
+| Try it without installing | `uv sync`, then `uv run digi` |
+
+**Terminals.** Used on Windows Terminal and PowerShell; any modern terminal on macOS or Linux should work. The app
+fits down to 80×24. In the legacy `cmd.exe`, use the commands with `--plain`.
+
+## Signing in
+
+```bash
+digi auth login      # or press ctrl+b on the app's sign-in screen
+```
+
+The CLI **never asks for your password** and does not try to get around DIGI's captcha. After asking for your
+consent, it opens Mi DIGI in a **separate browser window with a new, empty profile** (Chrome, Chromium, Brave or
+Edge).
+You sign in there yourself (2FA and captcha included), the CLI checks the session with DIGI, saves it and deletes
+the temporary profile.
+
+No browser it can use? On a server, over SSH or with `digi auth login --paste`, you **paste the `Cookie` header**
+copied from your browser's DevTools instead. The app's sign-in screen explains the steps.
+
+Step by step, with every limit: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
+
+## How it works
+
+- **It reuses your session, it does not log in for you.** Mi DIGI protects its login with anti-bot measures, so
+  the CLI keeps the session you opened yourself and sends it as the website does. When DIGI ends it, you get
+  `auth_expired` (exit 3) and sign in again.
+- **Read-only.** It only reads: it never changes plans, services or payments in your account.
+- **Calm with DIGI's servers.** Requests are spaced out, never sent in parallel, and only made when you open a
+  section or press `r`. If DIGI blocks or rate-limits (403, 429, captcha), it stops and does not retry.
+- **Your data stays on your computer.** The session is saved in your user folder with `0600` permissions and only
+  sent to `*.digimobil.es`. The token is never printed, `--verbose` redacts secrets, and the DNI and PUK are masked
+  by default.
+- **One data layer, two faces.** The app and the commands use the same client: everything you see in the app is
+  also available as a command with stable JSON output.
+
+## Commands for scripts and agents
+
+Every section is also a command. In a terminal you get the same colors as the app; in a pipe, JSON.
 
 ```text
-digi / digi tui           interactive app (menu, sections, sign-in)
+digi / digi tui           the interactive app
 digi home                 everything at a glance
 digi usage [LINE]         plan GB, rollover and extra, days left, out-of-plan spending
 digi invoices list        history with trend · last · next (estimated) · download (PDF)
@@ -33,44 +147,19 @@ digi lines / contracts    your products: mobile, fiber, landline, TV
 digi recharges            prepaid top-ups
 digi services / puk       line services and PUK
 digi fiber                speed, router and Wi-Fi
+digi notifications        Mi DIGI notifications
 digi doctor               diagnostics
 ```
 
-![digi usage](docs/assets/usage.svg)
-
-## Installation
-
-```bash
-# from the project folder
-uv tool install .          # makes the `digi` command available system-wide
-
-# or for development
-uv sync && uv run digi --help
-```
-
-On Windows it works in **Windows Terminal** and PowerShell. In the legacy `cmd.exe` use `--plain`.
-
-## Getting started
-
-```bash
-digi auth login      # asks first, then opens Mi DIGI in a separate, temporary browser window: sign in there
-digi home
-```
-
-The CLI **never asks for your password** and does not try to get around DIGI's captcha: you sign in yourself on
-DIGI's website (2FA and captcha included) in a window with an empty profile, and the CLI keeps the verified session.
-No browser on that machine? `digi auth login --paste` imports the Cookie header copied from DevTools. On a server
-or over SSH without a desktop, `digi auth login` goes straight to pasting. Why, and step by step:
-[`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
-
-## For scripts and agents
+![digi usage in the terminal](docs/assets/usage.svg)
 
 ```bash
 digi usage --json | jq '.remaining_gb'
 digi invoices list -j | jq '.invoices[] | select(.status=="unpaid")'
 ```
 
-- If stdout is not a terminal, the output is JSON automatically.
+- If stdout is not a terminal, the output is JSON automatically. Every field is described in
+  [`docs/JSON.md`](docs/JSON.md), and every option in [`docs/COMMANDS.md`](docs/COMMANDS.md).
 - Errors go to **stderr** as JSON, with stable exit codes:
 
 | Exit | Meaning |
@@ -83,8 +172,7 @@ digi invoices list -j | jq '.invoices[] | select(.status=="unpaid")'
 | 6 | Network |
 | 7 | DIGI's API has changed |
 | 8 | Blocked, rate-limited or captcha: the CLI does not push further |
-
-Every field of the JSON output is described in [`docs/JSON.md`](docs/JSON.md).
+| 130 | Cancelled (for example, the sign-in window was closed) |
 
 ### Ask Claude Code
 
@@ -106,17 +194,45 @@ Copy-Item -Recurse -Force skills\digi "$HOME\.claude\skills\"
 The skill tells the agent to use only read commands, to never handle your session (`digi auth login` is
 always yours to run) and to skip `--reveal` and `--raw` unless you ask.
 
-## Security in one line
+## What works and what does not (yet)
 
-Read-only · never stores your password · the token is saved with `0600` permissions and never printed ·
-only talks to `*.digimobil.es` · `--verbose` redacts secrets · the DNI and PUK are masked by default.
+Version `0.1.0`, an early one. The automated tests use synthetic responses only; what follows is what has been
+checked by hand with a real account.
+
+**Checked with a real account**
+
+- Signing in by pasting the `Cookie` header, and with the browser window on **Windows 11 + Chrome**, from the CLI and
+  the app.
+- On a **prepaid** account: `home`, `usage` and `recharges`.
+
+**Not checked with a real account yet**
+
+- **Postpaid** accounts: invoices (list, estimate, PDF download), and with them the Home billing card.
+- `services`, `puk`, `fiber` and `doctor`. They follow the shape of Mi DIGI's website code, which may not match
+  every real response ([risk T8](docs/RISKS.md)). If a command fails with exit 7, `digi --raw --json <command>`
+  shows DIGI's answer with personal data redacted.
+- The browser sign-in on **macOS and Linux**, and the whole thing on a **server over SSH**, including whether DIGI
+  accepts a session created on another network.
+
+**Known limits**
+
+- **No username and password sign-in**, by design: you always sign in on DIGI's website.
+- **Firefox is not supported** for the sign-in window. **Edge** on Windows only by explicit request
+  (`DIGI_BROWSER`): on one Windows 11 computer its temporary profile, which holds a live session, could not be
+  deleted. **Snap and Flatpak** browsers on Linux may not work. In every case, `digi auth login --paste` works.
+- **The session expiry is unknown** until DIGI rejects it: the token is opaque, so the first 401 tells you to sign
+  in again.
+- **Prepaid contracts have no invoices**: use Top-ups / `digi recharges`.
+- **The data is not real-time**: DIGI updates usage with a delay, and the app does not refresh by itself.
+- **No changes to your account** (plans, extras, services): possible future writes, and their safeguards, are in
+  [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Documentation
 
 | | |
 |---|---|
 | [`docs/RISKS.md`](docs/RISKS.md) | Legal, security and technical risk analysis, with mitigations |
-| [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | How to import the session and where it is stored |
+| [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | How to sign in, where the session is stored and its limits |
 | [`docs/COMMANDS.md`](docs/COMMANDS.md) | Full command reference |
 | [`docs/JSON.md`](docs/JSON.md) | JSON output of every command, field by field |
 | [`docs/API.md`](docs/API.md) | Map of Mi DIGI's internal API (reverse engineered) |
@@ -124,22 +240,21 @@ only talks to `*.digimobil.es` · `--verbose` redacts secrets · the DNI and PUK
 | [`docs/DESIGN.md`](docs/DESIGN.md) | DIGI palette, components and accessibility |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | What is coming and with which safeguards |
-| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Development, tests and rules about personal data |
-
-## Status
-
-This version was built from Mi DIGI's public JavaScript and tested against **synthetic responses**. Before
-relying on it, validate it with your own account: `digi doctor` and `digi --raw --json usage`
-(risk T8 in `docs/RISKS.md`).
+| [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Development, tests, manual sign-in tests and rules about personal data |
+| [`CHANGELOG.md`](CHANGELOG.md) | Changes by version |
 
 ## Development
 
 ```bash
 uv sync
-uv run pytest          # tests with synthetic responses
-uv run ruff check .
-uv run python scripts/render_demo.py   # regenerates the screenshots
+uv run digi                              # the app, from the source
+uv run pytest                            # tests with synthetic responses, never against DIGI
+uv run ruff check . && uv run ruff format --check .
+uv run python scripts/render_demo.py     # regenerates the screenshots in docs/assets
 ```
+
+Before a PR, read [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md): no real personal data in fixtures, issues or
+screenshots.
 
 ## License
 
