@@ -299,10 +299,15 @@ def test_real_prepaid_services_and_118_envelope() -> None:
         "callforwarduncondition": ("Unconditional call forwarding", False),
         "misscallnotification": ("Missed-call notification", True),
         "voicemail": ("Voicemail", False),
-        "callsto118low": ("Calls to 118xx: low", True),
-        "callsto118medium": ("Calls to 118xx: medium", False),
-        "callsto118high": ("Calls to 118xx: high", False),
+        "callsto118low": ("Calls to 118xx: low cost (under €0.50/min)", True),
+        "callsto118medium": ("Calls to 118xx: medium cost (€0.50–1.25/min)", False),
+        "callsto118high": ("Calls to 118xx: high cost (over €1.25/min)", False),
     }
+
+
+def test_unknown_118_level_keeps_its_name() -> None:
+    svcs = parse_services(("callsto118", {"success": True, "status": {"PREMIUM": False}}))
+    assert [(s.key, s.label, s.active) for s in svcs] == [("callsto118premium", "Calls to 118xx: premium", False)]
 
 
 def test_real_prepaid_topups_keep_the_channel() -> None:

@@ -737,6 +737,13 @@ SERVICE_LABELS = {
     "callforwarduncondition": "Unconditional call forwarding",
     "misscallnotification": "Missed-call notification",
 }
+# Levels of getCallsTo118NumberStatus as Mi DIGI names them in "Servicios Premium" (extra cost per minute, before
+# indirect taxes). `true` is the switch on: calls to that level of 118xx numbers are allowed.
+_118_LEVEL_LABELS = {
+    "low": "low cost (under €0.50/min)",
+    "medium": "medium cost (€0.50–1.25/min)",
+    "high": "high cost (over €1.25/min)",
+}
 # Fields of a response envelope, not services (getCallsTo118NumberStatus sends them next to `status`).
 _ENVELOPE_KEYS = {"success", "error", "message", "blockunpaidsuspension"}
 
@@ -765,15 +772,16 @@ def parse_services(*sources: tuple[str, Any]) -> list[Service]:
         levels = data.get("status")
         if isinstance(levels, dict) and _ENVELOPE_KEYS & {str(k).lower() for k in data}:
             # Real getCallsTo118NumberStatus: {"success": true, "status": {"LOW": true, "MEDIUM": false, …}}.
-            # One entry per level with DIGI's boolean as is; what each level means is not documented.
+            # One entry per level with DIGI's boolean as is (true = allowed); unknown levels keep their bare name.
             base = SERVICE_LABELS.get(prefix, prefix)
             for level, v in levels.items():
                 b = to_bool(v)
-                key = f"{prefix}{str(level).lower()}"
+                name = str(level).lower()
+                key = f"{prefix}{name}"
                 if b is None or key in seen:
                     continue
                 seen.add(key)
-                out.append(Service(key, f"{base}: {str(level).lower()}", b, v))
+                out.append(Service(key, f"{base}: {_118_LEVEL_LABELS.get(name, name)}", b, v))
             continue
         for k, v in data.items():
             if k.lower() in _ENVELOPE_KEYS:

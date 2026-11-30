@@ -2,6 +2,11 @@
 
 ## Unreleased (experiment)
 
+- `digi services` and the app name each 118xx level by its cost, as Mi DIGI does in "Servicios Premium": low (under
+  €0.50/min), medium (€0.50–1.25/min) and high (over €1.25/min), before indirect taxes. `active: true` means calls to
+  that level are allowed. Keys are unchanged (`callsto118low`, `callsto118medium`, `callsto118high`). Checked against
+  the real prepaid account: the low level is on in both Mi DIGI and the API.
+
 - `auth status` tells when the session really expires. DIGI's token is opaque, so the expiry now comes from the
   `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in), for saved sessions and for
   `DIGI_COOKIE`. Once it has passed, `auth status` says `logged_in: false` (exit 3) and account commands fail with
