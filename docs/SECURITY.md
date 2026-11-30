@@ -16,7 +16,12 @@
 ## What is redacted
 
 In any debug output the following are replaced with `«redacted»`:
-`Authorization`, `Cookie`, `Set-Cookie`, `token`, `password`, `documentNumber`, `iban`, `email`, `puk`, `uuid`.
+`Authorization`, `Cookie`, `Set-Cookie`, `token`, `password`, `documentNumber`, `iban`, `email`, `puk`, `uuid`,
+surnames and the account holder (`lastName1`, `lastName2`, `titular`), contact phone, addresses (`billingAddress`…),
+and internal ids (`clientId`, `idSubscriber`, `subscriberId`, `deviceJoin`, the top-up `localref`).
+
+Your line numbers (`phoneNumber`, `msisdn`), the first name (`name`) and the top-up code (`number`) are **not**
+redacted: they are also part of the normal output. Review `--raw` and `--json` output before sharing it.
 
 ## Good practices for the user
 

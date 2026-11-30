@@ -140,6 +140,20 @@ def test_redaction_helpers() -> None:
     assert mask_document("12345678Z") == "•••••678Z"
 
 
+def test_redaction_covers_personal_fields_from_real_responses() -> None:
+    contract = {
+        "clientId": "700009",
+        "titular": "Nombre Apellido",
+        "billingAddress": "Calle Ejemplo, 1, Pueblo",
+        "packages": [{"product": "Tarifa", "idSubscriber": "0000-0009"}],
+    }
+    out = redact({"lastName2": "Apellido", "phoneContact": "600000009", "contract": contract})
+    assert out["lastName2"] == out["phoneContact"] == REDACTED
+    c = out["contract"]
+    assert c["clientId"] == c["titular"] == c["billingAddress"] == c["packages"][0]["idSubscriber"] == REDACTED
+    assert c["packages"][0]["product"] == "Tarifa"
+
+
 @pytest.mark.parametrize(
     ("path", "blocked"),
     [
