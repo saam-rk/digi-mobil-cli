@@ -122,6 +122,12 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
   "balance_eur": 0.0,
   "is_blocked": false,
   "extra_charges_eur": { "call": 0.0, "sms": 0.15, "data": 0.0 },
+  "allowances": [
+    { "measure": "data", "category": "NATIONAL", "label": "National data", "unlimited": false, "remaining": 94.4, "total": 121.0, "used": 26.6, "unit": "GB", "bundle": null, "bundle_end": null },
+    { "measure": "data", "category": "ROAMING", "label": "Roaming data", "unlimited": false, "remaining": 19.0, "total": 19.26, "used": 0.26, "unit": "GB", "bundle": null, "bundle_end": null },
+    { "measure": "calls", "category": "ONNET", "label": "Calls to DIGI", "unlimited": true, "remaining": null, "total": null, "used": 8.0, "unit": "min", "bundle": "25 GB +100 Minutos", "bundle_end": "2026-12-10" },
+    { "measure": "sms", "category": "OFFNET", "label": "SMS to DIGI", "unlimited": false, "remaining": 1000.0, "total": 1000.0, "used": 0.0, "unit": "SMS", "bundle": "25 GB +100 Minutos", "bundle_end": "2026-12-10" }
+  ],
   "fetched_at": "2026-11-29T01:07:10+00:00"
 }
 ```
@@ -139,6 +145,7 @@ With `--all` it returns one object per mobile line, in the same order as `digi l
 | `balance_eur` | number \| null | Balance (prepaid) |
 | `is_blocked` | bool \| null | The line is blocked |
 | `extra_charges_eur` | object | Out-of-plan spending this period, by type. **Open-ended keys** (`call`, `sms`, `data`… as DIGI sends them) |
+| `allowances` | [Allowance] | Breakdown by data, calls and SMS, national and roaming. May hold only national data (see below); the example mixes in entries seen in a prepaid response |
 | `fetched_at` | string | When the CLI asked DIGI (UTC) |
 
 Bucket:
@@ -152,6 +159,33 @@ Bucket:
 | `unit` | string | Always `GB` |
 | `percent_left` | number | `remaining_gb / total_gb` as a percentage, one decimal |
 | `used_gb` | number | `total_gb - remaining_gb` |
+
+Allowance:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `measure` | string | `data`, `calls` or `sms` |
+| `category` | string | DIGI's category, as it sends it. Seen so far: `NATIONAL`, `ROAMING` and `FUV` (low-speed data once the GB run out) for data; `ONNET` (to DIGI numbers), `OFFNET` (to other networks), `OFFNET_INT` (international) and `OFFNET_NAT_INT` (national and international together) for calls; `OFFNET` for SMS (Mi DIGI calls them "SMS a DIGI"). Other categories are passed through |
+| `label` | string | Readable name, e.g. `Roaming data`. Unknown categories get `Calls · CATEGORY` |
+| `unlimited` | bool | No limit. Then `remaining` and `total` are `null`: DIGI sends a placeholder amount (10000 minutes) that is not a real limit |
+| `remaining` | number \| null | What is left, in `unit`; `null` if unlimited or DIGI did not send a usable amount |
+| `total` | number \| null | Size of the allowance, in `unit` |
+| `used` | number \| null | What has been used, in `unit` (also on unlimited allowances) |
+| `unit` | string | `GB` for data (converted from MB when needed), `min` for calls, `SMS` for SMS |
+| `bundle` | string \| null | Bundle name (e.g. `50 GB + Ilimitadas`); `null` if unknown or for data aggregated across bundles |
+| `bundle_end` | string \| null | Last day of that bundle (`endDate`); `null` if unknown or for data aggregated across bundles |
+
+Where each figure comes from:
+
+- **National data** (`NATIONAL`) is the same figure as `remaining_gb` / `total_gb`: all buckets added up. On unlimited
+  plans it is one `unlimited: true` entry.
+- **Roaming data** (`ROAMING`) is DIGI's roaming gauge, which adds up every running bundle (e.g. 11 GB + 8 GB; Mi DIGI
+  shows them bundle by bundle). Without that gauge, one entry per bundle.
+- **Calls, SMS and low-speed data** come **bundle by bundle**, since they cannot be added up (unlimited national calls
+  in one, 100 national and international minutes in another). Every bundle that has not ended is listed, the active
+  one first: topping up twice in a month leaves two running, and Mi DIGI shows both until each `bundle_end`.
+- Only checked against a real **prepaid** response. On postpaid lines DIGI has not been seen sending the breakdown:
+  expect only national data.
 
 > [!IMPORTANT]
 > **Unlimited plans** return `unlimited: true`, `buckets: []`, `remaining_gb: 0` and `total_gb: 0`. That means

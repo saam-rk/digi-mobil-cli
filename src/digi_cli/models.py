@@ -351,6 +351,22 @@ class Bucket(Model):
 
 
 @dataclass
+class Allowance(Model):
+    """One allowance of the line: national or roaming data, a kind of call, SMS."""
+
+    measure: str  # data | calls | sms
+    category: str  # as DIGI sends it: NATIONAL, ROAMING, FUV, ONNET, OFFNET, OFFNET_INT…
+    label: str
+    unlimited: bool
+    remaining: float | None  # None when unlimited or DIGI did not send a usable amount
+    total: float | None
+    used: float | None
+    unit: str  # GB | min | SMS
+    bundle: str | None = None  # the bundle it belongs to; None for data shared by every bundle
+    bundle_end: str | None = None
+
+
+@dataclass
 class Usage(Model):
     line: Line
     unlimited: bool
@@ -363,6 +379,7 @@ class Usage(Model):
     balance_eur: float | None
     is_blocked: bool | None
     extra_charges_eur: dict[str, float]
+    allowances: list[Allowance]
     fetched_at: str
     raw: Any = None
 
@@ -404,14 +421,120 @@ def _active_bundle(subscriber: dict[str, Any]) -> tuple[date, dict[str, Any]] | 
     return min(active, key=lambda a: a[0]) if active else None
 
 
+ALLOWANCE_MEASURES = (("data", ("DATA",)), ("calls", ("CALLS", "CALL")), ("sms", ("SMS",)))
+ALLOWANCE_LABELS = {
+    ("data", "NATIONAL"): "National data",
+    ("data", "ROAMING"): "Roaming data",
+    ("data", "FUV"): "Low-speed data",
+    ("calls", "ONNET"): "Calls to DIGI",
+    ("calls", "OFFNET"): "Calls to other networks",
+    ("calls", "OFFNET_INT"): "International calls",
+    ("calls", "OFFNET_NAT_INT"): "National and international calls",
+    # Tagged OFFNET, but Mi DIGI shows them as "SMS a DIGI".
+    ("sms", "OFFNET"): "SMS to DIGI",
+}
+ALLOWANCE_UNITS = {"MIN": "min", "MINS": "min", "MINUTES": "min", "SMS": "SMS"}
+
+
+def _allowance(
+    node: Any, measure: str, category: str, bundle: str | None = None, bundle_end: date | None = None
+) -> Allowance | None:
+    """``{"initial": …, "current": …, "used": …, "unlimited": …}``; each amount carries its own unit."""
+    if not isinstance(node, dict):
+        return None
+    parts = (node.get(key) for key in ("initial", "current", "used"))
+    ini, cur, use = (part if isinstance(part, dict) else {} for part in parts)
+    unlimited = to_bool(node.get("unlimited")) is True
+
+    def amount(part: dict[str, Any]) -> float | None:
+        if measure == "data":
+            return to_gb(part.get("amount"), part.get("unit") or ini.get("unit"))
+        return parse_number(part.get("amount"))
+
+    total, remaining, used = amount(ini), amount(cur), amount(use)
+    if used is None and total is not None and remaining is not None:
+        used = max(total - remaining, 0.0)
+    if not unlimited and total is None:
+        return None
+    unit = "GB" if measure == "data" else str(ini.get("unit") or cur.get("unit") or "").strip().upper()
+    label = ALLOWANCE_LABELS.get((measure, category.upper())) or f"{measure.capitalize()} · {category}"
+    return Allowance(
+        measure=measure,
+        category=category,
+        label=label,
+        unlimited=unlimited,
+        # An unlimited allowance comes with a placeholder amount (10000 minutes): it is not a real limit.
+        remaining=None if unlimited or remaining is None else round(remaining, 3),
+        total=None if unlimited else round(total or 0.0, 3),
+        used=None if used is None else round(used, 3),
+        unit=ALLOWANCE_UNITS.get(unit) or unit or {"calls": "min", "sms": "SMS"}.get(measure, ""),
+        bundle=bundle,
+        bundle_end=_iso(bundle_end),
+    )
+
+
+def _live_bundles(subscriber: dict[str, Any], today: date) -> list[tuple[date | None, dict[str, Any]]]:
+    """Bundles in ``subscriber.products`` that have not ended yet, the active one first.
+
+    Topping up twice in a month leaves two bundles running: only the newest is ``active``, but Mi DIGI still
+    shows the older one, with its own minutes, SMS and roaming, until its ``endDate``."""
+    products = subscriber.get("products")
+    if not isinstance(products, list):
+        return []
+    live = [
+        (end, p)
+        for p in products
+        if isinstance(p, dict)
+        for end in [parse_date(p.get("endDate"))]
+        if (end >= today if end else to_bool(p.get("active")) is True)
+    ]
+    return sorted(live, key=lambda b: (to_bool(b[1].get("active")) is not True, b[0] or date.max))
+
+
+def _allowances(
+    gauge: dict[str, Any], bundles: list[tuple[date | None, dict[str, Any]]], buckets: list[Bucket], unlimited: bool
+) -> list[Allowance]:
+    """National and roaming data from DIGI's gauge, which adds up every bundle (the same figures as ``buckets``);
+    calls, SMS and low-speed data per bundle, the only place DIGI sends them (they cannot be added up)."""
+    out: list[Allowance] = []
+    if unlimited:
+        out.append(Allowance("data", "NATIONAL", "National data", True, None, None, None, "GB"))
+    elif buckets:
+        remaining, total = sum(b.remaining_gb for b in buckets), sum(b.total_gb for b in buckets)
+        used = round(max(total - remaining, 0), 3)
+        remaining, total = round(remaining, 3), round(total, 3)
+        out.append(Allowance("data", "NATIONAL", "National data", False, remaining, total, used, "GB"))
+    roaming = _allowance(gauge.get("roaming"), "data", "ROAMING")
+    if roaming:
+        out.append(roaming)
+    shared = {"NATIONAL", "ROAMING"} if roaming else {"NATIONAL"}  # else each bundle's roaming
+    for end, bundle in bundles:
+        name = to_str(pick(bundle, "commercialInfo.tradeName", "commercialInfo.name", "code"))
+        for measure, keys in ALLOWANCE_MEASURES:
+            group = pick(bundle, *keys)
+            if not isinstance(group, dict):
+                continue
+            for key, node in group.items():
+                category = str(key)
+                if measure == "data" and category.upper() in shared:
+                    continue  # already taken from the gauge
+                a = _allowance(node, measure, category, name, end)
+                if a:
+                    out.append(a)
+    return out
+
+
 def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
     if not isinstance(data, dict):
         raise ApiChanged("The mobile line detail is not an object.")
-    subscriber = data.get("subscriber") if isinstance(data.get("subscriber"), dict) else {}
-    gauge = subscriber.get("gauge") if isinstance(subscriber.get("gauge"), dict) else None
-    if gauge is None and "subscriber" not in data and "gauge" not in data:
+    raw_subscriber = data.get("subscriber")
+    subscriber = raw_subscriber if isinstance(raw_subscriber, dict) else {}
+    raw_gauge = subscriber.get("gauge")
+    if not isinstance(raw_gauge, dict) and "subscriber" not in data and "gauge" not in data:
         raise ApiChanged("The line detail does not include `subscriber.gauge`.")
-    gauge = gauge or (data.get("gauge") if isinstance(data.get("gauge"), dict) else {})
+    if not isinstance(raw_gauge, dict) or not raw_gauge:
+        raw_gauge = data.get("gauge")
+    gauge = raw_gauge if isinstance(raw_gauge, dict) else {}
 
     buckets = [
         b
@@ -467,6 +590,7 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
         balance_eur=parse_number(subscriber.get("balance")),
         is_blocked=to_bool(subscriber.get("isBlocked")),
         extra_charges_eur=extra_charges,
+        allowances=_allowances(gauge, _live_bundles(subscriber, today), buckets, unlimited),
         fetched_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         raw=data,
     )

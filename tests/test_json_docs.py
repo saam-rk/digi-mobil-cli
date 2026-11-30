@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -66,6 +67,19 @@ def test_every_emitted_field_is_documented(fake, logged_in, args: list[str]) -> 
     assert result.exit_code == 0, result.stderr
     missing = keys(json.loads(result.stdout)) - documented_names()
     assert not missing, f"`digi {' '.join(args)}` emits fields missing from docs/JSON.md: {sorted(missing)}"
+
+
+def test_usage_breakdown_fields_are_documented(fake, logged_in) -> None:
+    # The synthetic fixtures carry no breakdown: the real prepaid response does.
+    real = json.loads((Path(__file__).parent / "fixtures" / "real" / "prepaid_mobile.json").read_text(encoding="utf-8"))
+    for product in real["data"]["subscriber"]["products"]:
+        product["endDate"]["year"] = "2099"  # still running, so the per-bundle fields are emitted
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda req: httpx.Response(200, json=real)
+    result = CliRunner().invoke(app, ["--json", "usage", "5"])
+    assert result.exit_code == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert any(a["bundle"] for a in out["allowances"])
+    assert not keys(out) - documented_names()
 
 
 @pytest.mark.parametrize("args", [["auth", "login", "--no-browser"], ["auth", "import", "--stdin"], ["auth", "logout"]])
