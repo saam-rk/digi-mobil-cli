@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run the personal-data check with whatever Python is around: uv's, then python3, then python.
+root="$(git rev-parse --show-toplevel)"
+if command -v uv >/dev/null 2>&1; then
+  exec uv run --no-project --quiet python "$root/.githooks/pii_check.py" "$@"
+elif command -v python3 >/dev/null 2>&1 && python3 -c "" >/dev/null 2>&1; then
+  exec python3 "$root/.githooks/pii_check.py" "$@"
+else
+  exec python "$root/.githooks/pii_check.py" "$@"
+fi
