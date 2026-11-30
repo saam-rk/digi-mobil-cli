@@ -25,10 +25,11 @@ SETTINGS_KEYS = {
 }
 
 
-def config_dir() -> Path:
+def config_dir(create: bool = True) -> Path:
     override = os.environ.get("DIGI_CONFIG_DIR")
     path = Path(override) if override else Path(user_config_dir(APP_NAME, appauthor=False, roaming=True))
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 

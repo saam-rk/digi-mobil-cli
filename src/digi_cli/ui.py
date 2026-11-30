@@ -581,9 +581,7 @@ def render_invoices(console: Console, data: dict[str, Any]) -> None:
         footer.append(f"   {avg}", style="muted")
     pending = [i for i in invoices if (i.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}]
     if pending:
-        footer.append(
-            "\n" + ntr("{n} invoice pending payment", "{n} invoices pending payment", len(pending)), style="err"
-        )
+        footer.append("\n" + tr("{n} pending payment(s)", n=len(pending)), style="err")
     console.print(
         card(
             Group(t, footer),

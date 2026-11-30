@@ -177,7 +177,7 @@ def test_json_is_identical_in_every_language(fake, logged_in, args: list[str]) -
 
     english, spanish = run("en"), run("es")
     # Fields that tell the time or the minutes left may tick between the two runs.
-    tick = re.compile(r'"(fetched_at|expires_in_minutes|expires_in_days|detail)": [^,\n]+')
+    tick = re.compile(r'"(fetched_at|expires_in_minutes|expires_in_days)": [^,\n]+')
     assert tick.sub("", spanish[0]) == tick.sub("", english[0])
     assert spanish[1] == english[1]
 
@@ -314,3 +314,26 @@ def test_the_sign_in_screen_can_switch_language(fake) -> None:
 
     run_app(scenario)
     assert fake.calls == []
+
+
+def test_ctrl_l_switches_language_while_typing_the_cookie(fake) -> None:
+    async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
+        assert isinstance(digi.screen, LoginScreen)
+        assert digi.focused is not None and digi.focused.id == "cookie-input"
+        await pilot.press("ctrl+l")
+        await settle(digi, pilot)
+        assert i18n.language() == "es"
+        assert str(digi.screen.query_one("#import", Button).label) == "Importar sesión"
+        assert digi.focused is not None and digi.focused.id == "cookie-input"
+        await pilot.press("ctrl+l")
+        await settle(digi, pilot)
+        assert i18n.language() == "en" and config.get_setting("language") == "en"
+
+    run_app(scenario, size=(80, 24))
+
+
+def test_help_does_not_create_the_config_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
+    folder = tmp_path / "never-created"
+    monkeypatch.setenv("DIGI_CONFIG_DIR", str(folder))
+    assert runner.invoke(app, ["-h"]).exit_code == 0
+    assert not folder.exists()

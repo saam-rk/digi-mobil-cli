@@ -38,10 +38,15 @@ def resolve() -> str:
     if env:
         return env
     try:
+        import json
+
         from digi_cli import config
 
-        saved = normalize(config.load_settings().get("language"))
-    except Exception:  # an unreadable config folder must not break the CLI: fall back to English
+        # Read only: showing the help must not create the configuration folder.
+        path = config.config_dir(create=False) / "settings.json"
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        saved = normalize(data.get("language")) if isinstance(data, dict) else None
+    except Exception:  # an unreadable settings file must not break the CLI: fall back to English
         saved = None
     return saved or DEFAULT
 

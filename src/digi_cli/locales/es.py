@@ -554,6 +554,7 @@ MESSAGES: dict[str, str] = {
     "Next invoice (estimate)": "Próxima factura (estimación)",
     "avg {avg} · max {max}": "media {avg} · máx. {max}",
     "Trend · last {n}": "Tendencia · últimas {n}",
+    "{n} pending payment(s)": "{n} pago(s) pendiente(s)",
     "{n} invoice pending payment": "{n} factura pendiente de pago",
     "{n} invoices pending payment": "{n} facturas pendientes de pago",
     "There are no invoices for this contract yet.": "Este contrato aún no tiene facturas.",
