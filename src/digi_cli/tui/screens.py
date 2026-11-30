@@ -18,14 +18,17 @@ from textual.containers import Center, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Button, Footer, Input, Static
 
-from digi_cli import browser, config, login, session
+from digi_cli import browser, config, i18n, login, session
 from digi_cli.errors import DigiError
+from digi_cli.i18n import tr
+from digi_cli.tui.lang import localize_bindings
 from digi_cli.ui import banner
 
 if TYPE_CHECKING:
     from digi_cli.tui.app import DigiApp
 
-GUIDE = """[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window
+GUIDE = i18n.mark(
+    """[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window
 with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues
 by itself.
 
@@ -36,8 +39,9 @@ by itself.
 [bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer.
 
 [muted]The app never asks for your password or tries to get around the captcha.[/]"""
+)
 
-CONSENT = (
+CONSENT = i18n.mark(
     "A separate {browser} window opens on Mi DIGI with a new, empty profile: your usual browser profile, its "
     "cookies and saved passwords are not used.\n\n"
     "You sign in yourself on DIGI's website (2FA and captcha included). The app never sees your password or "
@@ -56,11 +60,14 @@ class LoginScreen(Screen[None]):
         Binding("escape", "back", "Back"),
         Binding("ctrl+b", "browser_login", "Sign in with browser"),
         Binding("ctrl+o", "open_browser", "Open Mi DIGI"),
+        # In both languages, so whoever cannot read the current one still finds it.
+        Binding("ctrl+l", "switch_language", "Language · Idioma"),
         Binding("ctrl+q", "app.quit", "Quit"),
     ]
 
     def __init__(self, message: str | None = None, can_go_back: bool = False) -> None:
         super().__init__(id="login")
+        localize_bindings(self)
         self.message = message
         self.can_go_back = can_go_back
         self.importing = False
@@ -79,27 +86,30 @@ class LoginScreen(Screen[None]):
             yield Static(banner(), id="login-banner")
             # The recommended way goes first, so it is visible without scrolling on a 80x24 terminal.
             with Horizontal(classes="login-row"):
-                yield Button("Sign in with browser ↗", id="browser-login", variant="primary")
-                yield Button("Open Mi DIGI ↗", id="open-browser")
+                yield Button(tr("Sign in with browser ↗"), id="browser-login", variant="primary")
+                yield Button(tr("Open Mi DIGI ↗"), id="open-browser")
                 yield Static(Text(config.WEB_LOGIN_URL, style="muted"), id="login-url")
-            yield Static(Text.from_markup(GUIDE), id="login-guide")
+            yield Static(Text.from_markup(tr(GUIDE)), id="login-guide")
             if os.environ.get("DIGI_TOKEN"):
                 yield Static(
                     Text(
-                        "DIGI_TOKEN is set in your environment: it takes precedence over the session you import.",
+                        tr("DIGI_TOKEN is set in your environment: it takes precedence over the session you import."),
                         style="warn",
                     ),
                     classes="login-note",
                 )
             yield Input(
                 password=True,
-                placeholder="Or paste the Cookie header here (hidden)",
+                placeholder=tr("Or paste the Cookie header here (hidden)"),
                 id="cookie-input",
             )
             with Horizontal(classes="login-row"):
-                yield Button("Import session", id="import", variant="success")
+                yield Button(tr("Import session"), id="import", variant="success")
                 if self.can_go_back:
-                    yield Button("Cancel", id="cancel")
+                    yield Button(tr("Cancel"), id="cancel")
+                # The other language, named in itself: whoever cannot read this screen still finds theirs.
+                other = next(code for code in i18n.LANGUAGES if code != i18n.language())
+                yield Button(f"⇄ {i18n.LANGUAGES[other]}", id="language", classes="small")
             yield Static(id="login-status")
         yield Footer()
 
@@ -108,6 +118,26 @@ class LoginScreen(Screen[None]):
             self._status(self.message, "warn", scroll=False)
         # Ready to paste, without scrolling the browser button out of a small terminal.
         self.query_one("#cookie-input", Input).focus(scroll_visible=False)
+
+    async def relabel(self) -> None:
+        """Draw the screen again in the new language (the app calls it after a change of language)."""
+        localize_bindings(self)
+        text = self.query_one("#cookie-input", Input).value
+        status = self.query_one("#login-status", Static).content
+        await self.recompose()
+        self.query_one("#cookie-input", Input).value = text
+        self.query_one("#login-status", Static).update(status)
+        self._busy(self.importing)
+        self.query_one("#cookie-input", Input).focus(scroll_visible=False)
+
+    def action_switch_language(self) -> None:
+        self._switch_language()
+
+    def _switch_language(self) -> None:
+        if self.importing:
+            return
+        other = next(code for code in i18n.LANGUAGES if code != i18n.language())
+        self.app.call_later(self.digi_app.change_language, other)
 
     def on_unmount(self) -> None:
         # Leaving the screen or quitting the app closes the sign-in window.
@@ -124,7 +154,7 @@ class LoginScreen(Screen[None]):
         self.query_one("#import", Button).disabled = busy
         button = self.query_one("#browser-login", Button)
         running = self.browser_cancel is not None
-        button.label = "Cancel browser sign-in" if running else "Sign in with browser ↗"
+        button.label = tr("Cancel browser sign-in") if running else tr("Sign in with browser ↗")
         button.variant = "error" if running else "primary"
         button.disabled = busy and not running
 
@@ -138,7 +168,7 @@ class LoginScreen(Screen[None]):
     def action_back(self) -> None:
         if self._cancel_browser():
             self._busy(False)
-            self._status("Browser sign-in cancelled. The saved session was not changed.", "warn")
+            self._status(tr("Browser sign-in cancelled. The saved session was not changed."), "warn")
             return
         if self.can_go_back:
             self.workers.cancel_node(self)
@@ -146,9 +176,11 @@ class LoginScreen(Screen[None]):
 
     def action_open_browser(self) -> None:
         if browser.open_usual_browser(config.WEB_LOGIN_URL):
-            self.app.notify("Mi DIGI opened in your browser.", timeout=3)
+            self.app.notify(tr("Mi DIGI opened in your browser."), timeout=3)
         else:
-            self.app.notify(f"Open it yourself, on this or another device: {config.WEB_LOGIN_URL}", severity="warning")
+            self.app.notify(
+                tr("Open it yourself, on this or another device: {url}", url=config.WEB_LOGIN_URL), severity="warning"
+            )
 
     # -- browser window ---------------------------------------------------------------------------------------
     def action_browser_login(self) -> None:
@@ -159,24 +191,28 @@ class LoginScreen(Screen[None]):
             return
         if not browser.has_display():
             self._status(
-                "No graphical display here, so no browser window can open. Sign in to Mi DIGI on another device "
-                "and paste the Cookie header below.",
+                tr(
+                    "No graphical display here, so no browser window can open. Sign in to Mi DIGI on another device "
+                    "and paste the Cookie header below."
+                ),
                 "warn",
             )
             return
         try:
             exe = browser.find_browser()
         except DigiError as exc:
-            self._status(f"✗ {exc.message}\n→ Paste the Cookie header below instead.", "err")
+            self._status(f"✗ {exc.message}\n→ " + tr("Paste the Cookie header below instead."), "err")
             return
         if exe is None:
             self._status(
-                "No browser selected automatically (DIGI_BROWSER can point to one). "
-                "Paste the Cookie header below instead.",
+                tr(
+                    "No browser selected automatically (DIGI_BROWSER can point to one). "
+                    "Paste the Cookie header below instead."
+                ),
                 "warn",
             )
             return
-        text = CONSENT.format(
+        text = tr(CONSENT).format(
             browser=browser.browser_name(exe),
             cleanup=browser.cleanup_disclosure(exe),
             minutes=max(1, round(login.DEFAULT_TIMEOUT / 60)),
@@ -187,14 +223,15 @@ class LoginScreen(Screen[None]):
                 self._start_browser_login(exe)
 
         self.app.push_screen(
-            ConfirmScreen("Sign in with a browser window", text, "Open window", variant="primary", wide=True), answered
+            ConfirmScreen(tr("Sign in with a browser window"), text, tr("Open window"), variant="primary", wide=True),
+            answered,
         )
 
     def _start_browser_login(self, exe: Path) -> None:
         cancel = threading.Event()
         self.browser_cancel = cancel
         self._busy(True)
-        self._status("Opening the sign-in window…", "digi.accent")
+        self._status(tr("Opening the sign-in window…"), "digi.accent")
         self.run_worker(
             lambda: self._browser_login(exe, cancel), thread=True, group="browser-login", exit_on_error=False
         )
@@ -223,7 +260,7 @@ class LoginScreen(Screen[None]):
             self._from_thread(self._failed, exc, cancel)
             return
         except Exception as exc:  # never crash the sign-in screen, never echo what the browser sent
-            error = DigiError(f"Unexpected error during the browser sign-in ({type(exc).__name__}).")
+            error = DigiError(tr("Unexpected error during the browser sign-in ({error}).", error=type(exc).__name__))
             self._from_thread(self._failed, error, cancel)
             return
         if not cancel.is_set():
@@ -244,6 +281,8 @@ class LoginScreen(Screen[None]):
         elif event.button.id == "cancel":
             self._cancel_browser()
             self.action_back()
+        elif event.button.id == "language":
+            self._switch_language()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self._submit()
@@ -253,10 +292,10 @@ class LoginScreen(Screen[None]):
             return
         text = self.query_one("#cookie-input", Input).value
         if not text.strip():
-            self._status("Paste the Cookie header first.", "warn")
+            self._status(tr("Paste the Cookie header first."), "warn")
             return
         self._busy(True)
-        self._status("Checking the session with DIGI…", "digi.accent")
+        self._status(tr("Checking the session with DIGI…"), "digi.accent")
         self.run_worker(lambda: self._import(text), thread=True, exclusive=True, group="login", exit_on_error=False)
 
     def _import(self, text: str) -> None:
@@ -267,7 +306,7 @@ class LoginScreen(Screen[None]):
             self._from_thread(self._failed, exc)
             return
         except Exception as exc:  # never crash the sign-in screen
-            self._from_thread(self._failed, DigiError(f"Unexpected error: {exc}"))
+            self._from_thread(self._failed, DigiError(tr("Unexpected error: {error}", error=exc)))
             return
         self._from_thread(self._done, sess, name)
 
@@ -299,22 +338,23 @@ class LoginScreen(Screen[None]):
             self._failed(exc)
             return
         except OSError as exc:
-            self._failed(DigiError(f"Could not save the session: {exc}"))
+            self._failed(DigiError(tr("Could not save the session: {error}", error=exc)))
             return
         self.query_one("#cookie-input", Input).value = ""
         self.digi_app.logged_in(name)
 
 
 HELP_KEYS = [
-    ("1 … 9", "Go to a section (the numbers are in the menu)"),
-    ("↑ ↓  enter", "Move and open in the menu, the tables and the lists"),
-    ("tab", "Move between the menu and the content"),
-    ("esc", "Back to the menu"),
-    ("r", "Refresh: ask DIGI again (nothing refreshes by itself)"),
-    ("d / o", "Invoices: download the PDF / open the last one"),
-    ("p", "Services & PUK: show or hide the PUK"),
-    ("ctrl+p", "Command palette: every action, searchable"),
-    ("q", "Quit"),
+    ("1 … 9, 0", i18n.mark("Go to a section (the numbers are in the menu)")),
+    ("↑ ↓  enter", i18n.mark("Move and open in the menu, the tables and the lists")),
+    ("tab", i18n.mark("Move between the menu and the content")),
+    ("esc", i18n.mark("Back to the menu")),
+    ("r", i18n.mark("Refresh: ask DIGI again (nothing refreshes by itself)")),
+    ("d / o", i18n.mark("Invoices: download the PDF / open the last one")),
+    ("p", i18n.mark("Services & PUK: show or hide the PUK")),
+    ("0", i18n.mark("Settings: language, default line and contract")),
+    ("ctrl+p", i18n.mark("Command palette: every action, searchable")),
+    ("q", i18n.mark("Quit")),
 ]
 
 
@@ -324,22 +364,26 @@ class HelpScreen(ModalScreen[None]):
         Binding("question_mark", "dismiss", "Close", show=False),
     ]
 
+    def __init__(self) -> None:
+        super().__init__()
+        localize_bindings(self)
+
     def compose(self) -> ComposeResult:
         keys = Table.grid(padding=(0, 3))
         keys.add_column(style="digi.accent", no_wrap=True)
         keys.add_column()
         for k, v in HELP_KEYS:
-            keys.add_row(k, v)
+            keys.add_row(k, tr(v))
         body = Group(
             keys,
             Text(""),
-            Text("Read-only: the app never changes anything in your DIGI account.", style="muted"),
-            Text("Scripts and agents: every section is also a command, e.g. digi usage --json", style="muted"),
+            Text(tr("Read-only: the app never changes anything in your DIGI account."), style="muted"),
+            Text(tr("Scripts and agents: every section is also a command, e.g. digi usage --json"), style="muted"),
         )
         with Vertical(id="help-card"):
-            yield Static(Text(" Keyboard ", style="digi.title"), classes="modal-title")
+            yield Static(Text(f" {tr('Keyboard')} ", style="digi.title"), classes="modal-title")
             yield Static(body)
-            yield Button("Close", id="close", variant="primary")
+            yield Button(tr("Close"), id="close", variant="primary")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss()
@@ -349,12 +393,13 @@ class ConfirmScreen(ModalScreen[bool]):
     BINDINGS: ClassVar = [Binding("escape", "cancel", "Cancel")]
 
     def __init__(
-        self, title: str, message: str, confirm: str = "Confirm", variant: str = "error", wide: bool = False
+        self, title: str, message: str, confirm: str | None = None, variant: str = "error", wide: bool = False
     ) -> None:
         super().__init__(classes="-wide" if wide else None)
+        localize_bindings(self)
         self.title_text = title
         self.message = message
-        self.confirm = confirm
+        self.confirm = confirm or tr("Confirm")
         self.variant = variant
 
     def compose(self) -> ComposeResult:
@@ -363,7 +408,7 @@ class ConfirmScreen(ModalScreen[bool]):
             with VerticalScroll(id="confirm-body"):
                 yield Static(Text(self.message))
             with Horizontal(classes="buttons"):
-                yield Button("Cancel", id="no")
+                yield Button(tr("Cancel"), id="no")
                 yield Button(self.confirm, id="yes", variant=self.variant)  # type: ignore[arg-type]
 
     def on_mount(self) -> None:

@@ -103,7 +103,7 @@ Not yet checked with a real postpaid account: it reuses the same normalized invo
 |---------|--------------|
 | `digi doctor` | Diagnostics of environment, session, permissions and connection. Exits with 1 if something fails |
 | `digi raw PATH [-p k=v]… [--uuid]` | Read-only GET to `/v2/PATH` (always JSON, secrets redacted). Blocks login, payments and GETs with side effects |
-| `digi config show \| set KEY VALUE \| unset KEY` | `default_line`, `default_contract` |
+| `digi config show \| set KEY VALUE \| unset KEY` | `default_line`, `default_contract`, `language` (`en` or `es`) |
 | `digi theme` | Palette and components |
 | `digi version` | Version and banner |
 
@@ -127,7 +127,23 @@ digi invoices list --format csv > digi-invoices.csv
 
 # Default line
 digi config set default_line 612345678
+
+# Everything for people in Spanish (help, panels, errors, the app); JSON stays in English
+digi config set language es
 ```
+
+## Language
+
+The CLI and the app speak **English** (the default) or **Spanish**. Choose it with `digi config set language es`
+(back with `digi config set language en` or `digi config unset language`), from the app's **Settings** section
+(key `0`, or `ctrl+l` on the sign-in screen), or for one run with the `DIGI_LANG` environment variable, which wins
+over the setting (`DIGI_LANG=es digi usage`).
+
+It changes everything meant for people: the help (`digi -h`), panels and tables, notes and errors, dates
+(`30 nov 2026`) and amounts (`38,50 €`). **Machine output never changes**: JSON (keys, values, `status_label`,
+`warnings` and the `message`/`hint` of JSON errors), CSV and exit codes are the same in every language, so scripts
+and agents do not depend on it. Names that come from DIGI (plans, notifications, payment methods) are shown as DIGI
+sends them.
 
 ## Using it from agents (Claude Code, Codex…)
 

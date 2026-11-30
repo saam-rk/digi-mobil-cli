@@ -15,8 +15,9 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from digi_cli import __version__
+from digi_cli import __version__, i18n
 from digi_cli.errors import DigiError
+from digi_cli.i18n import mark, ntr, tr
 from digi_cli.models import (
     Account,
     Allowance,
@@ -43,29 +44,53 @@ from digi_cli.theme import (
     lerp_color,
 )
 
-MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+MONTHS = [
+    mark("Jan"),
+    mark("Feb"),
+    mark("Mar"),
+    mark("Apr"),
+    mark("May"),
+    mark("Jun"),
+    mark("Jul"),
+    mark("Aug"),
+    mark("Sep"),
+    mark("Oct"),
+    mark("Nov"),
+    mark("Dec"),
+]
 BAR_WIDTH = 30
 
 # -- formatting ---------------------------------------------------------------------------
+# Numbers and dates for people follow the language: 1,234.5 and €38.50 in English, 1.234,5 and 38,50 € in
+# Spanish. JSON and CSV never come through here.
+
+_SPANISH_SEPARATORS = str.maketrans({",": ".", ".": ","})
+
+
+def _separators(text: str) -> str:
+    return text.translate(_SPANISH_SEPARATORS) if i18n.active() == "es" else text
 
 
 def fmt_num(x: float | None, decimals: int = 2) -> str:
     if x is None:
         return "—"
     if abs(x - round(x)) < 1e-9:
-        return f"{round(x):,}"
-    return f"{x:,.{decimals}f}".rstrip("0").rstrip(".")
+        return _separators(f"{round(x):,}")
+    return _separators(f"{x:,.{decimals}f}".rstrip("0").rstrip("."))
 
 
 def fmt_time_left(minutes: float) -> str:
     """Time until the session ends: minutes for DIGI's 15-minute sessions, hours or days for longer ones."""
     if minutes < 1:
-        return "less than a minute"
+        return tr("less than a minute")
     if round(minutes) < 60:
-        return f"{round(minutes)} min"
-    value, unit = (minutes / 60, "hour") if minutes < 1440 else (minutes / 1440, "day")
+        return tr("{n} min", n=round(minutes))
+    if minutes < 1440:
+        value, one, many = minutes / 60, mark("{n} hour"), mark("{n} hours")
+    else:
+        value, one, many = minutes / 1440, mark("{n} day"), mark("{n} days")
     n = fmt_num(value, 1)
-    return f"{n} {unit}" if n == "1" else f"{n} {unit}s"
+    return tr(one if n == "1" else many, n=n)
 
 
 def fmt_gb(x: float | None) -> str:
@@ -80,7 +105,8 @@ def fmt_eur(x: float | None) -> str:
     if x is None:
         return "—"
     sign = "-" if x < 0 else ""
-    return f"{sign}€{abs(x):,.2f}"
+    amount = _separators(f"{abs(x):,.2f}")
+    return f"{sign}{amount} €" if i18n.active() == "es" else f"{sign}€{amount}"
 
 
 def fmt_date(iso: str | None, year: bool = True) -> str:
@@ -90,7 +116,10 @@ def fmt_date(iso: str | None, year: bool = True) -> str:
         d = date.fromisoformat(iso[:10])
     except ValueError:
         return iso
-    return f"{MONTHS[d.month - 1]} {d.day}" + (f", {d.year}" if year else "")
+    month = tr(MONTHS[d.month - 1])
+    if year:
+        return tr("{month} {day}, {year}", month=month, day=d.day, year=d.year)
+    return tr("{month} {day}", month=month, day=d.day)
 
 
 def fmt_phone(n: str | None) -> str:
@@ -111,13 +140,25 @@ def now_hm() -> str:
 # -- building blocks ---------------------------------------------------------------------------
 
 KIND_BADGES = {
-    "mobile": " MOBILE ",
-    "fiber": " FIBER ",
-    "landline": " LANDLINE ",
-    "tv": " TV ",
-    "storage": " STORAGE ",
-    "other": " OTHER ",
+    "mobile": mark("MOBILE"),
+    "fiber": mark("FIBER"),
+    "landline": mark("LANDLINE"),
+    "tv": mark("TV"),
+    "storage": mark("STORAGE"),
+    "other": mark("OTHER"),
 }
+
+
+def kind_label(line: Line) -> str:
+    """The kind of product (Mobile, Fiber…) in the current language."""
+    return tr(line.kind_label)
+
+
+def contract_title(contract: Contract) -> str:
+    """The contract's alias, or "Contract 123" in the current language."""
+    if contract.alias:
+        return contract.alias
+    return tr("Contract {number}", number=contract.number or contract.id)
 
 
 def badge(text: str, style: str) -> Text:
@@ -130,10 +171,10 @@ def badge(text: str, style: str) -> Text:
 
 
 def line_badges(line: Line) -> Text:
-    t = badge(KIND_BADGES.get(line.kind, " OTHER "), f"badge.{line.kind}")
+    t = badge(f" {tr(KIND_BADGES.get(line.kind, KIND_BADGES['other']))} ", f"badge.{line.kind}")
     if line.is_prepaid:
         t.append(" ")
-        t.append_text(badge(" PREPAID ", "badge.prepaid"))
+        t.append_text(badge(f" {tr('PREPAID')} ", "badge.prepaid"))
     return t
 
 
@@ -224,10 +265,10 @@ def table(*columns: tuple[str, dict[str, Any]], title: str | None = None) -> Tab
 
 def status_dot(active: bool | None) -> Text:
     if active is None:
-        return Text("? unknown", style="muted")
+        return Text("? " + tr("unknown"), style="muted")
     if STATE.plain:
-        return Text("[x] active" if active else "[ ] inactive")
-    return Text("● active", style="ok") if active else Text("○ inactive", style="muted")
+        return Text("[x] " + tr("active") if active else "[ ] " + tr("inactive"))
+    return Text("● " + tr("active"), style="ok") if active else Text("○ " + tr("inactive"), style="muted")
 
 
 INVOICE_STATUS_STYLE = {
@@ -241,7 +282,7 @@ INVOICE_STATUS_STYLE = {
 
 def invoice_status(inv: Invoice) -> Text:
     style = INVOICE_STATUS_STYLE.get((inv.status or "").lower(), "muted")
-    return Text(("● " if not STATE.plain else "") + inv.status_label, style=style)
+    return Text(("● " if not STATE.plain else "") + tr(inv.status_label), style=style)
 
 
 # -- banner -----------------------------------------------------------------------------
@@ -260,9 +301,9 @@ def banner() -> RenderableType:
     side.append("\n")
     side.append_text(gradient_text("mobil · cli", GRAD_HERO) if not STATE.plain else Text("mobil · cli"))
     side.append(f"  v{__version__}\n", style="muted")
-    side.append("Your Mi DIGI in the terminal\n", style="bold")
-    side.append("usage · invoices · lines · top-ups\n", style="digi.light")
-    side.append("unofficial client", style="muted italic")
+    side.append(tr("Your Mi DIGI in the terminal") + "\n", style="bold")
+    side.append(tr("usage · invoices · lines · top-ups") + "\n", style="digi.light")
+    side.append(tr("unofficial client"), style="muted italic")
     grid = Table.grid(padding=(0, 3))
     grid.add_row(logo, side)
     return Padding(grid, (1, 2))
@@ -281,7 +322,10 @@ def render_error(console: Console, exc: DigiError) -> None:
     if exc.hint:
         body.append("\n\n→ ", style="digi.accent")
         body.append(exc.hint)
-    title = Text(f" ✗ {exc.code} · exit {exc.exit_code} ", style="badge.err" if not STATE.plain else "bold")
+    title = Text(
+        f" ✗ {exc.code} · " + tr("exit {code}", code=exc.exit_code) + " ",
+        style="badge.err" if not STATE.plain else "bold",
+    )
     console.print(
         Panel(
             body,
@@ -299,52 +343,52 @@ def render_error(console: Console, exc: DigiError) -> None:
 
 def render_account(console: Console, acc: Account) -> None:
     rows: list[tuple[str, Any]] = [
-        ("Name", acc.full_name or None),
-        ("Username", acc.username),
-        ("Email", acc.email),
-        ("Contact phone", fmt_phone(acc.phone_contact) if acc.phone_contact else None),
-        ("Document", acc.document),
-        ("Customer ID", acc.client_id),
-        ("Account holder", "yes" if acc.is_titular else ("no" if acc.is_titular is False else None)),
+        (tr("Name"), acc.full_name or None),
+        (tr("Username"), acc.username),
+        (tr("Email"), acc.email),
+        (tr("Contact phone"), fmt_phone(acc.phone_contact) if acc.phone_contact else None),
+        (tr("Document"), acc.document),
+        (tr("Customer ID"), acc.client_id),
+        (tr("Account holder"), tr("yes") if acc.is_titular else (tr("no") if acc.is_titular is False else None)),
         (
-            "Marketing communications",
-            "accepted"
+            tr("Marketing communications"),
+            tr("accepted")
             if acc.commercial_communications
-            else ("declined" if acc.commercial_communications is False else None),
+            else (tr("declined") if acc.commercial_communications is False else None),
         ),
     ]
-    hello = gradient_text(f"Hello, {acc.name or acc.username or 'customer'}", GRAD_BRAND)
-    console.print(card(Group(hello, Text(""), kv_grid(rows)), "My account", f"queried {now_hm()}"))
+    hello = gradient_text(tr("Hello, {name}", name=acc.name or acc.username or tr("customer")), GRAD_BRAND)
+    console.print(card(Group(hello, Text(""), kv_grid(rows)), tr("My account"), tr("queried {time}", time=now_hm())))
 
 
 def render_lines(console: Console, lines: list[Line], numbers: list[int] | None = None) -> None:
     """``numbers`` keeps the ``#`` of each line in the full list when ``lines`` is filtered."""
     if not lines:
-        console.print(card(Text("There are no lines in this account.", style="muted"), "Lines"))
+        console.print(card(Text(tr("There are no lines in this account."), style="muted"), tr("Lines")))
         return
     t = table(
         ("#", {"style": "muted", "justify": "right"}),
-        ("Type", {"no_wrap": True}),
-        ("Number / ID", {"style": "digi.accent", "no_wrap": True}),
-        ("Name", {"style": "bold"}),
-        ("Product", {}),
-        ("Contract", {"style": "muted"}),
+        (tr("Type"), {"no_wrap": True}),
+        (tr("Number / ID"), {"style": "digi.accent", "no_wrap": True}),
+        (tr("Name"), {"style": "bold"}),
+        (tr("Product"), {}),
+        (tr("Contract"), {"style": "muted"}),
     )
     for i, ln in zip(numbers or range(1, len(lines) + 1), lines, strict=True):
         ident = fmt_phone(ln.msisdn) if ln.msisdn else ln.id
         t.add_row(str(i), line_badges(ln), ident, ln.alias or "—", ln.product or "—", ln.contract_id or "—")
-    console.print(card(t, f"Your lines · {len(lines)}", "use the number, the alias or the # as LINE"))
+    console.print(card(t, tr("Your lines · {n}", n=len(lines)), tr("use the number, the alias or the # as LINE")))
 
 
 def render_contracts(console: Console, contracts: list[Contract]) -> None:
-    root = Tree(Text("Your DIGI account", style="digi.title"), guide_style="digi.border")
+    root = Tree(Text(tr("Your DIGI account"), style="digi.title"), guide_style="digi.border")
     for c in contracts:
         label = Text()
-        label.append(c.title, style="bold")
+        label.append(contract_title(c), style="bold")
         label.append(f"  id {c.id}", style="muted")
         if c.is_prepaid:
             label.append("  ")
-            label.append_text(badge(" PREPAID ", "badge.prepaid"))
+            label.append_text(badge(f" {tr('PREPAID')} ", "badge.prepaid"))
         if c.status:
             label.append(f"  {c.status}", style="muted")
         node = root.add(label)
@@ -359,8 +403,8 @@ def render_contracts(console: Console, contracts: list[Contract]) -> None:
                 row.append(f"  · {ln.product}", style="muted")
             node.add(row)
         if not c.lines:
-            node.add(Text("no products", style="muted"))
-    console.print(card(root, f"Contracts · {len(contracts)}", f"queried {now_hm()}"))
+            node.add(Text(tr("no products"), style="muted"))
+    console.print(card(root, tr("Contracts · {n}", n=len(contracts)), tr("queried {time}", time=now_hm())))
 
 
 # -- usage ---------------------------------------------------------------------------------
@@ -376,7 +420,7 @@ def _line_header(line: Line) -> Text:
 
 
 def _allowance_amount(x: float | None, unit: str) -> str:
-    return fmt_gb(x) if unit == "GB" else f"{fmt_num(x)} {unit}"
+    return fmt_gb(x) if unit == "GB" else f"{fmt_num(x)} {tr(unit)}"
 
 
 def allowances_grid(allowances: list[Allowance]) -> Table:
@@ -388,21 +432,22 @@ def allowances_grid(allowances: list[Allowance]) -> Table:
     for a in allowances:
         bundle = (a.bundle, a.bundle_end)
         if bundle != previous_bundle and (a.bundle or a.bundle_end):
-            until = f"until {fmt_date(a.bundle_end)}" if a.bundle_end else ""
-            g.add_row(Text(a.bundle or "Bundle", style="bold"), Text(until, style="muted"))
+            until = tr("until {date}", date=fmt_date(a.bundle_end)) if a.bundle_end else ""
+            g.add_row(Text(a.bundle or tr("Bundle"), style="bold"), Text(until, style="muted"))
         previous_bundle = bundle
         value = Text()
         if a.unlimited:
-            value.append("Unlimited", style="ok")
+            value.append(tr("Unlimited"), style="ok")
             if a.used:
-                value.append(f" · {_allowance_amount(a.used, a.unit)} used", style="muted")
+                value.append(" · " + tr("{amount} used", amount=_allowance_amount(a.used, a.unit)), style="muted")
         elif a.unit == "GB":
             value.append(fmt_gb(a.remaining), style="bold")
             value.append(f" / {fmt_gb(a.total)}", style="muted")
         else:
             value.append(fmt_num(a.remaining), style="bold")
-            value.append(f" / {fmt_num(a.total)} {a.unit}", style="muted")
-        g.add_row(Text(f"  {a.label}" if a.bundle or a.bundle_end else a.label), value)
+            value.append(f" / {fmt_num(a.total)} {tr(a.unit)}", style="muted")
+        label = tr(a.label)
+        g.add_row(Text(f"  {label}" if a.bundle or a.bundle_end else label), value)
     return g
 
 
@@ -413,12 +458,12 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
     # Headline figure
     hero = Text()
     if u.unlimited:
-        hero.append_text(gradient_text("∞  Unlimited data", GRAD_HERO))
+        hero.append_text(gradient_text("∞  " + tr("Unlimited data"), GRAD_HERO))
     else:
         hero.append_text(gradient_text(fmt_gb(u.remaining_gb), GRAD_HERO))
-        hero.append("  available", style="muted")
+        hero.append("  " + tr("available"), style="muted")
         if u.total_gb:
-            hero.append(f"  of {fmt_gb(u.total_gb)}", style="muted")
+            hero.append("  " + tr("of {total}", total=fmt_gb(u.total_gb)), style="muted")
     parts.append(hero)
     parts.append(Text(""))
 
@@ -436,7 +481,7 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
             value.append(fmt_gb(b.remaining_gb), style="bold")
             value.append(f" / {fmt_gb(b.total_gb)}", style="muted")
             cells: list[RenderableType] = [
-                b.label,
+                tr(b.label),
                 bar(b.percent_left / 100, stops, width),
                 value,
             ]
@@ -445,7 +490,7 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
             g.add_row(*cells)
         parts.append(g)
     elif not u.unlimited:
-        parts.append(Text("DIGI returned no data buckets for this line.", style="muted"))
+        parts.append(Text(tr("DIGI returned no data buckets for this line."), style="muted"))
 
     if compact:
         return Group(*parts)
@@ -464,9 +509,9 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
         per.add_column(style="label", no_wrap=True, min_width=10)
         per.add_column(no_wrap=True)
         per.add_column(no_wrap=True)
-        left = f"{u.days_left} days left" if u.days_left is not None else ""
+        left = ntr("{n} day left", "{n} days left", u.days_left) if u.days_left is not None else ""
         per.add_row(
-            "Period",
+            tr("Period"),
             bar(frac, GRAD_TIME, width),
             Text(
                 f"{fmt_date(u.billing_start, False)} → {fmt_date(u.billing_end, False)} · {left}",
@@ -482,17 +527,17 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
 
     extras: list[tuple[str, Any]] = []
     if u.line.is_prepaid and u.billing_end and not u.billing_start:
-        left = f" · {u.days_left} days left" if u.days_left is not None else ""
-        extras.append(("Bundle ends", Text(f"{fmt_date(u.billing_end)}{left}")))
+        left = " · " + ntr("{n} day left", "{n} days left", u.days_left) if u.days_left is not None else ""
+        extras.append((tr("Bundle ends"), Text(f"{fmt_date(u.billing_end)}{left}")))
     if u.line.is_prepaid or u.balance_eur:
-        extras.append(("Balance", Text(fmt_eur(u.balance_eur), style="digi.accent")))
+        extras.append((tr("Balance"), Text(fmt_eur(u.balance_eur), style="digi.accent")))
     spent = sum(v for v in u.extra_charges_eur.values() if v)
     if u.extra_charges_eur:
         style = "warn" if spent > 0 else "ok"
-        detail = ", ".join(f"{k} {fmt_eur(v)}" for k, v in u.extra_charges_eur.items() if v) or "none"
-        extras.append(("Outside plan", Text(f"{fmt_eur(spent)}  ({detail})", style=style)))
+        detail = ", ".join(f"{k} {fmt_eur(v)}" for k, v in u.extra_charges_eur.items() if v) or tr("none")
+        extras.append((tr("Outside plan"), Text(f"{fmt_eur(spent)}  ({detail})", style=style)))
     if u.is_blocked:
-        extras.append(("Status", Text("Line blocked", style="err")))
+        extras.append((tr("Status"), Text(tr("Line blocked"), style="err")))
     if extras:
         parts.append(Text(""))
         parts.append(kv_grid(extras))
@@ -500,7 +545,7 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
 
 
 def render_usage(console: Console, u: Usage) -> None:
-    console.print(card(usage_body(u), "Usage", f"DIGI data · queried {now_hm()}"))
+    console.print(card(usage_body(u), tr("Usage"), tr("DIGI data · queried {time}", time=now_hm())))
 
 
 # -- invoices --------------------------------------------------------------------------------
@@ -510,13 +555,13 @@ def render_invoices(console: Console, data: dict[str, Any]) -> None:
     invoices: list[Invoice] = data["invoices"]
     contract: Contract = data["contract"]
     if not invoices:
-        console.print(card(Text("There are no invoices for this contract yet.", style="muted"), "Invoices"))
+        console.print(card(Text(tr("There are no invoices for this contract yet."), style="muted"), tr("Invoices")))
         return
     t = table(
-        ("Date", {"no_wrap": True}),
-        ("Invoice", {"style": "muted", "no_wrap": True}),
-        ("Amount", {"justify": "right", "style": "bold", "no_wrap": True}),
-        ("Status", {"no_wrap": True}),
+        (tr("Date"), {"no_wrap": True}),
+        (tr("Invoice"), {"style": "muted", "no_wrap": True}),
+        (tr("Amount"), {"justify": "right", "style": "bold", "no_wrap": True}),
+        (tr("Status"), {"no_wrap": True}),
         ("PDF", {"justify": "center"}),
     )
     for inv in invoices:
@@ -530,51 +575,62 @@ def render_invoices(console: Console, data: dict[str, Any]) -> None:
     amounts = [i.amount_eur for i in reversed(invoices) if i.amount_eur is not None][-12:]
     footer = Text()
     if amounts:
-        footer.append("Trend ", style="label")
+        footer.append(tr("Trend") + " ", style="label")
         footer.append_text(sparkline(amounts))
-        footer.append(f"   avg {fmt_eur(sum(amounts) / len(amounts))}", style="muted")
-        footer.append(f" · max {fmt_eur(max(amounts))}", style="muted")
+        avg = tr("avg {avg} · max {max}", avg=fmt_eur(sum(amounts) / len(amounts)), max=fmt_eur(max(amounts)))
+        footer.append(f"   {avg}", style="muted")
     pending = [i for i in invoices if (i.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}]
     if pending:
-        footer.append(f"\n{len(pending)} pending payment(s)", style="err")
-    console.print(card(Group(t, footer), f"Invoices · {contract.title}", f"{len(invoices)} invoices"))
+        footer.append("\n" + tr("{n} pending payment(s)", n=len(pending)), style="err")
+    console.print(
+        card(
+            Group(t, footer),
+            tr("Invoices · {contract}", contract=contract_title(contract)),
+            ntr("{n} invoice", "{n} invoices", len(invoices)),
+        )
+    )
 
 
 def render_invoice(console: Console, data: dict[str, Any]) -> None:
     inv: Invoice = data["invoice"]
     rows = [
-        ("Date", fmt_date(inv.date)),
-        ("Invoice", inv.id),
-        ("Amount", Text(fmt_eur(inv.amount_eur), style="digi.accent")),
-        ("Status", invoice_status(inv)),
+        (tr("Date"), fmt_date(inv.date)),
+        (tr("Invoice"), inv.id),
+        (tr("Amount"), Text(fmt_eur(inv.amount_eur), style="digi.accent")),
+        (tr("Status"), invoice_status(inv)),
         # Without an ID, `invoices download` takes the latest invoice of the contract: this one.
-        ("PDF", f"available · digi invoices download -c {data['contract'].id}" if inv.has_pdf else None),
+        (
+            "PDF",
+            tr("available · digi invoices download -c {contract}", contract=data["contract"].id)
+            if inv.has_pdf
+            else None,
+        ),
     ]
     if inv.detail_urls:
-        rows.append(("Usage breakdown", f"{len(inv.detail_urls)} PDF · --details"))
-    console.print(card(kv_grid(rows), f"Latest invoice · {data['contract'].title}"))
+        rows.append((tr("Usage breakdown"), f"{len(inv.detail_urls)} PDF · --details"))
+    console.print(card(kv_grid(rows), tr("Latest invoice · {contract}", contract=contract_title(data["contract"]))))
 
 
 def render_estimated(console: Console, data: dict[str, Any]) -> None:
     est: EstimatedInvoice = data["estimate"]
     amount = Text()
     amount.append_text(gradient_text(fmt_eur(est.amount_eur), GRAD_BRAND))
-    amount.append("  estimated", style="muted")
+    amount.append("  " + tr("estimated"), style="muted")
     rows = [
         (
-            "Period",
+            tr("Period"),
             f"{fmt_date(est.period_start)} → {fmt_date(est.period_end)}" if est.period_start else None,
         ),
-        ("Expected issue date", fmt_date(est.issue_date) if est.issue_date else None),
+        (tr("Expected issue date"), fmt_date(est.issue_date) if est.issue_date else None),
     ]
     body = Group(
         amount,
         Text(""),
         kv_grid(rows),
         Text(""),
-        Text("This is a DIGI estimate and may change.", style="muted"),
+        Text(tr("This is a DIGI estimate and may change."), style="muted"),
     )
-    console.print(card(body, f"Next invoice · {data['contract'].title}"))
+    console.print(card(body, tr("Next invoice · {contract}", contract=contract_title(data["contract"]))))
 
 
 # -- top-ups ---------------------------------------------------------------------------------
@@ -583,18 +639,20 @@ def render_estimated(console: Console, data: dict[str, Any]) -> None:
 def render_recharges(console: Console, data: dict[str, Any]) -> None:
     items: list[Recharge] = data["recharges"]
     if not items:
-        console.print(card(Text("There are no top-ups in the period.", style="muted"), "Top-ups"))
+        console.print(card(Text(tr("There are no top-ups in the period."), style="muted"), tr("Top-ups")))
         return
     t = table(
-        ("Date", {"no_wrap": True}),
-        ("Line", {"style": "digi.accent"}),
-        ("Amount", {"justify": "right", "style": "bold"}),
-        ("Method", {"style": "muted"}),
+        (tr("Date"), {"no_wrap": True}),
+        (tr("Line"), {"style": "digi.accent"}),
+        (tr("Amount"), {"justify": "right", "style": "bold"}),
+        (tr("Method"), {"style": "muted"}),
     )
     for r in items:
-        t.add_row(fmt_date(r.date), fmt_phone(r.msisdn) if r.msisdn else "—", fmt_eur(r.amount_eur), r.method or "—")
+        method = tr(r.method) if r.method else "—"
+        t.add_row(fmt_date(r.date), fmt_phone(r.msisdn) if r.msisdn else "—", fmt_eur(r.amount_eur), method)
     total = sum(r.amount_eur or 0 for r in items)
-    console.print(card(Group(t, Text(f"Total {fmt_eur(total)}", style="muted")), data.get("title", "Top-ups")))
+    title = data.get("title") or tr("Top-ups")
+    console.print(card(Group(t, Text(tr("Total {amount}", amount=fmt_eur(total)), style="muted")), title))
 
 
 # -- services, PUK, fiber ------------------------------------------------------------------
@@ -602,50 +660,54 @@ def render_recharges(console: Console, data: dict[str, Any]) -> None:
 
 def render_services(console: Console, data: dict[str, Any]) -> None:
     services: list[Service] = data["services"]
-    t = table(("Service", {"style": "bold"}), ("Status", {"no_wrap": True}))
+    t = table((tr("Service"), {"style": "bold"}), (tr("Status"), {"no_wrap": True}))
     for s in services:
-        t.add_row(s.label, status_dot(s.active))
-    body: RenderableType = t if services else Text("DIGI returned no services for this line.", style="muted")
-    console.print(card(Group(_line_header(data["line"]), Text(""), body), "Line services"))
+        t.add_row(tr(s.label), status_dot(s.active))
+    body: RenderableType = t if services else Text(tr("DIGI returned no services for this line."), style="muted")
+    console.print(card(Group(_line_header(data["line"]), Text(""), body), tr("Line services")))
 
 
 def render_puk(console: Console, data: dict[str, Any]) -> None:
     puk = data["puk"]
     value = (
-        Text(puk, style="digi.accent") if data["revealed"] else Text(puk + "   (--reveal to show it)", style="muted")
+        Text(puk, style="digi.accent")
+        if data["revealed"]
+        else Text(puk + "   " + tr("(--reveal to show it)"), style="muted")
     )
     body = Group(_line_header(data["line"]), Text(""), kv_grid([("PUK", value)]))
-    console.print(card(body, "PUK code"))
+    console.print(card(body, tr("PUK code")))
 
 
 def render_fiber(console: Console, f: Fiber) -> None:
     rows = [
-        ("Speed", Text(f.speed, style="digi.accent") if f.speed else None),
-        ("Status", f.status),
-        ("Address", f.address),
+        (tr("Speed"), Text(f.speed, style="digi.accent") if f.speed else None),
+        (tr("Status"), f.status),
+        (tr("Address"), f.address),
         ("Router", f.router_model),
-        ("Serial number", f.router_serial),
+        (tr("Serial number"), f.router_serial),
         ("Wi-Fi", f.wifi_ssid),
     ]
-    console.print(card(Group(_line_header(f.line), Text(""), kv_grid(rows)), "Fiber", f"queried {now_hm()}"))
+    console.print(
+        card(Group(_line_header(f.line), Text(""), kv_grid(rows)), tr("Fiber"), tr("queried {time}", time=now_hm()))
+    )
 
 
 def render_notifications(console: Console, items: list[Notification]) -> None:
     if not items:
-        console.print(card(Text("You have no notifications.", style="muted"), "Notifications"))
+        console.print(card(Text(tr("You have no notifications."), style="muted"), tr("Notifications")))
         return
     rows: list[RenderableType] = []
     for n in items:
         head = Text()
         head.append("● " if n.read is False else "○ ", style="digi.cyan" if n.read is False else "muted")
-        head.append(n.title or "(untitled)", style="bold")
+        head.append(n.title or tr("(untitled)"), style="bold")
         if n.date:
             head.append(f"  {fmt_date(n.date)}", style="muted")
         rows.append(head)
         if n.body:
             rows.append(Padding(Text(n.body[:240], style="muted"), (0, 0, 1, 2)))
     unread = sum(1 for n in items if n.read is False)
-    console.print(card(Group(*rows), f"Notifications · {unread} unread"))
+    console.print(card(Group(*rows), tr("Notifications · {n} unread", n=unread)))
 
 
 # -- home dashboard -----------------------------------------------------------------------
@@ -655,8 +717,11 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
     console.print(banner())
     acc: Account | None = data.get("account")
     name = acc.name if acc and acc.name else None
-    hello = gradient_text(f"Hello{', ' + name if name else ''}", GRAD_BRAND)
-    sub = Text(f"  {len(data['lines'])} products · {len(data['contracts'])} contract(s) · {now_hm()}", style="muted")
+    hello = gradient_text(tr("Hello, {name}", name=name) if name else tr("Hello"), GRAD_BRAND)
+    counts = tr(
+        "{products} products · {contracts} contract(s)", products=len(data["lines"]), contracts=len(data["contracts"])
+    )
+    sub = Text(f"  {counts} · {now_hm()}", style="muted")
     console.print(Padding(Group(Text.assemble(hello, sub)), (0, 2, 1, 2)))
 
     usages: list[Usage] = data.get("usages", [])
@@ -684,23 +749,23 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
                 row.append("   ")
             row.append_text(line_badges(ln))
             row.append(f" {ln.alias or ln.product or ln.id}", style="bold")
-        console.print(card(row, "Other products"))
+        console.print(card(row, tr("Other products")))
 
     bills = data.get("invoices", [])
     if bills:
         t = table(
-            ("Contract", {"style": "bold"}),
-            ("Latest invoice", {"no_wrap": True}),
-            ("Amount", {"justify": "right", "style": "bold"}),
-            ("Status", {}),
+            (tr("Contract"), {"style": "bold"}),
+            (tr("Latest invoice"), {"no_wrap": True}),
+            (tr("Amount"), {"justify": "right", "style": "bold"}),
+            (tr("Status"), {}),
         )
         for c, inv in bills:
-            t.add_row(c.title, fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
-        console.print(card(t, "Billing"))
+            t.add_row(contract_title(c), fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
+        console.print(card(t, tr("Billing")))
 
     for warning in data.get("warnings", []):
         console.print(Text(f"  ! {warning}", style="warn"))
-    console.print(Text("  digi --help to see all commands", style="muted"))
+    console.print(Text("  " + tr("digi --help to see all commands"), style="muted"))
 
 
 # -- auth, doctor, config, theme ---------------------------------------------------------
@@ -711,37 +776,39 @@ def render_auth_status(console: Console, d: dict[str, Any], *, expires_with_bear
     if not d.get("logged_in"):
         rejected = d.get("verified") is False  # `--check` asked DIGI and it said no
         body = Group(
-            Text("DIGI did not accept the session" if rejected else "No valid session", style="err"),
+            Text(tr("DIGI did not accept the session") if rejected else tr("No valid session"), style="err"),
             Text(""),
-            Text("→ set a new DIGI_TOKEN" if env else "→ digi auth login", style="digi.accent"),
+            Text("→ " + tr("set a new DIGI_TOKEN") if env else "→ digi auth login", style="digi.accent"),
         )
-        console.print(card(body, "Session"))
+        console.print(card(body, tr("Session")))
         return
     # Offline unless `--check`: without it this only reads the saved session, so it does not claim DIGI accepts it.
     minutes = d.get("expires_in_minutes")
     verified = d.get("verified") is True
-    origin = "session from DIGI_TOKEN" if env else "saved session"
-    checked = (" · DIGI accepts it", "ok") if verified else (" · not checked with DIGI", "muted")
+    origin = tr("session from DIGI_TOKEN") if env else tr("saved session")
+    checked = (" · " + tr("DIGI accepts it"), "ok") if verified else (" · " + tr("not checked with DIGI"), "muted")
     status = Text.assemble(("● ", "ok"), (origin, "ok"), checked)
     if minutes is None:
-        expires = Text("unknown (DIGI's token does not say)", style="muted")
+        expires = Text(tr("unknown (DIGI's token does not say)"), style="muted")
     else:
         stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
         fraction = session_left_fraction(minutes, expires_with_bearer=expires_with_bearer)
         expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
     rows = [
-        ("Status", status),
-        ("Expires", expires),
-        ("Source", d.get("source")),
+        (tr("Status"), status),
+        (tr("Expires"), expires),
+        (tr("Source"), d.get("source")),
         ("uuid", d.get("uuid")),
         ("Token", d.get("token")),
         ("Cookies", ", ".join(d.get("cookies") or []) or None),
-        ("Imported", d.get("imported_at")),
+        (tr("Imported"), d.get("imported_at")),
     ]
     if not verified:
-        ask = Text.assemble(("digi auth status --check", "digi.accent"), (" asks DIGI if it still works", "muted"))
-        rows.append(("Check", ask))
-    console.print(card(kv_grid(rows), "Mi DIGI session", "the token is never shown in full"))
+        ask = Text.assemble(
+            ("digi auth status --check", "digi.accent"), (" " + tr("asks DIGI if it still works"), "muted")
+        )
+        rows.append((tr("Check"), ask))
+    console.print(card(kv_grid(rows), tr("Mi DIGI session"), tr("the token is never shown in full")))
 
 
 def render_doctor(console: Console, checks: list[dict[str, Any]]) -> None:
@@ -752,15 +819,19 @@ def render_doctor(console: Console, checks: list[dict[str, Any]]) -> None:
     icons = {"ok": ("✓", "ok"), "warn": ("!", "warn"), "fail": ("✗", "err"), "skip": ("·", "muted")}
     for c in checks:
         icon, style = icons.get(c["status"], ("?", "muted"))
-        t.add_row(Text(icon, style=style), c["name"], c.get("detail", ""))
+        t.add_row(Text(icon, style=style), tr(c["name"]), c.get("detail", ""))
     ok = all(c["status"] in {"ok", "skip"} for c in checks)
-    console.print(card(t, "digi doctor", "all good" if ok else "check the warnings"))
+    console.print(card(t, "digi doctor", tr("all good") if ok else tr("check the warnings")))
 
 
 def render_config(console: Console, d: dict[str, Any]) -> None:
-    rows = [(k, str(v) if v is not None else None) for k, v in d["settings"].items()]
-    rows.append(("directory", d["path"]))
-    console.print(card(kv_grid(rows), "Configuration"))
+    rows: list[tuple[str, RenderableType | str | None]] = []
+    for k, v in d["settings"].items():
+        if k == "language" and v:
+            v = f"{v} ({i18n.LANGUAGES.get(str(v), '?')})"
+        rows.append((k, str(v) if v is not None else None))
+    rows.append((tr("directory"), d["path"]))
+    console.print(card(kv_grid(rows), tr("Configuration")))
 
 
 def render_theme(console: Console, _: Any = None) -> None:
@@ -771,24 +842,24 @@ def render_theme(console: Console, _: Any = None) -> None:
     gauges = Table.grid(padding=(0, 2))
     gauges.add_column(style="label")
     for label, stops, f in (
-        ("Plan", BUCKET_GRADIENTS["product"], 0.72),
-        ("Rollover", BUCKET_GRADIENTS["accumulated"], 0.9),
-        ("Extra", BUCKET_GRADIENTS["extra"], 0.35),
-        ("Period", GRAD_TIME, 0.55),
+        (tr("Plan"), BUCKET_GRADIENTS["product"], 0.72),
+        (tr("Rollover"), BUCKET_GRADIENTS["accumulated"], 0.9),
+        (tr("Extra"), BUCKET_GRADIENTS["extra"], 0.35),
+        (tr("Period"), GRAD_TIME, 0.55),
     ):
         gauges.add_row(label, bar(f, stops))
     badges = Text()
     for k, txt in KIND_BADGES.items():
-        badges.append_text(badge(txt, f"badge.{k}"))
+        badges.append_text(badge(f" {tr(txt)} ", f"badge.{k}"))
         badges.append(" ")
-    badges.append_text(badge(" PREPAID ", "badge.prepaid"))
+    badges.append_text(badge(f" {tr('PREPAID')} ", "badge.prepaid"))
     console.print(
         Columns(
             [
-                card(sw, "Palette"),
+                card(sw, tr("Palette")),
                 card(
                     Group(gauges, Text(""), badges, Text(""), sparkline([18, 22, 19, 25, 21, 30, 27, 24])),
-                    "Components",
+                    tr("Components"),
                 ),
             ]
         )

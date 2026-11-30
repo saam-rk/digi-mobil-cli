@@ -13,26 +13,27 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from digi_cli.errors import ApiChanged
+from digi_cli.i18n import mark
 from digi_cli.redact import mask_document, redact
 
 # -- utilities ----------------------------------------------------------------
 
 PACKAGE_KINDS = {"1": "fiber", "2": "mobile", "3": "landline", "6": "storage", "7": "tv"}
 KIND_LABELS = {
-    "mobile": "Mobile",
-    "fiber": "Fiber",
-    "landline": "Landline",
-    "tv": "TV",
-    "storage": "Storage",
-    "other": "Other",
+    "mobile": mark("Mobile"),
+    "fiber": mark("Fiber"),
+    "landline": mark("Landline"),
+    "tv": mark("TV"),
+    "storage": mark("Storage"),
+    "other": mark("Other"),
 }
 UNLIMITED_FRONTEND_IDS = {"29", "30", "31", "32", "33"}
 INVOICE_STATUS = {
-    "paid": "Paid",
-    "unpaid": "Pending",
-    "partiallypayed": "Partially paid",
-    "partiallypaid": "Partially paid",
-    "nextpayment": "Upcoming",
+    "paid": mark("Paid"),
+    "unpaid": mark("Pending"),
+    "partiallypayed": mark("Partially paid"),
+    "partiallypaid": mark("Partially paid"),
+    "nextpayment": mark("Upcoming"),
 }
 
 
@@ -390,7 +391,7 @@ class Usage(Model):
         return d
 
 
-BUCKET_LABELS = {"product": "Plan", "accumulated": "Rollover", "extra": "Extra"}
+BUCKET_LABELS = {"product": mark("Plan"), "accumulated": mark("Rollover"), "extra": mark("Extra")}
 
 
 def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
@@ -423,15 +424,15 @@ def _active_bundle(subscriber: dict[str, Any]) -> tuple[date, dict[str, Any]] | 
 
 ALLOWANCE_MEASURES = (("data", ("DATA",)), ("calls", ("CALLS", "CALL")), ("sms", ("SMS",)))
 ALLOWANCE_LABELS = {
-    ("data", "NATIONAL"): "National data",
-    ("data", "ROAMING"): "Roaming data",
-    ("data", "FUV"): "Low-speed data",
-    ("calls", "ONNET"): "Calls to DIGI",
-    ("calls", "OFFNET"): "Calls to other networks",
-    ("calls", "OFFNET_INT"): "International calls",
-    ("calls", "OFFNET_NAT_INT"): "National and international calls",
+    ("data", "NATIONAL"): mark("National data"),
+    ("data", "ROAMING"): mark("Roaming data"),
+    ("data", "FUV"): mark("Low-speed data"),
+    ("calls", "ONNET"): mark("Calls to DIGI"),
+    ("calls", "OFFNET"): mark("Calls to other networks"),
+    ("calls", "OFFNET_INT"): mark("International calls"),
+    ("calls", "OFFNET_NAT_INT"): mark("National and international calls"),
     # Tagged OFFNET, but Mi DIGI shows them as "SMS a DIGI".
-    ("sms", "OFFNET"): "SMS to DIGI",
+    ("sms", "OFFNET"): mark("SMS to DIGI"),
 }
 ALLOWANCE_UNITS = {"MIN": "min", "MINS": "min", "MINUTES": "min", "SMS": "SMS"}
 
@@ -721,28 +722,28 @@ def parse_recharges(data: Any) -> list[Recharge]:
 # -- services ------------------------------------------------------------------------
 
 SERVICE_LABELS = {
-    "voicemail": "Voicemail",
-    "callwaiting": "Call waiting",
-    "callswaiting": "Call waiting",
-    "callnotification": "Missed-call notification",
-    "callsnotification": "Missed-call notification",
-    "roaming": "Roaming",
-    "premium": "Premium services",
-    "premiumsms": "Premium SMS",
-    "commercialcallsblock": "Commercial call blocking",
-    "callsto118": "Calls to 118xx",
-    "international": "International calls",
+    "voicemail": mark("Voicemail"),
+    "callwaiting": mark("Call waiting"),
+    "callswaiting": mark("Call waiting"),
+    "callnotification": mark("Missed-call notification"),
+    "callsnotification": mark("Missed-call notification"),
+    "roaming": mark("Roaming"),
+    "premium": mark("Premium services"),
+    "premiumsms": mark("Premium SMS"),
+    "commercialcallsblock": mark("Commercial call blocking"),
+    "callsto118": mark("Calls to 118xx"),
+    "international": mark("International calls"),
     # getPackageServicesStatus keys seen in a real prepaid response
-    "callonhold": "Call on hold",
-    "callforwarduncondition": "Unconditional call forwarding",
-    "misscallnotification": "Missed-call notification",
+    "callonhold": mark("Call on hold"),
+    "callforwarduncondition": mark("Unconditional call forwarding"),
+    "misscallnotification": mark("Missed-call notification"),
 }
 # Levels of getCallsTo118NumberStatus as Mi DIGI names them in "Servicios Premium" (extra cost per minute, before
 # indirect taxes). `true` is the switch on: calls to that level of 118xx numbers are allowed.
 _118_LEVEL_LABELS = {
-    "low": "low cost (under €0.50/min)",
-    "medium": "medium cost (€0.50–1.25/min)",
-    "high": "high cost (over €1.25/min)",
+    "low": mark("Calls to 118xx: low cost (under €0.50/min)"),
+    "medium": mark("Calls to 118xx: medium cost (€0.50–1.25/min)"),
+    "high": mark("Calls to 118xx: high cost (over €1.25/min)"),
 }
 # Fields of a response envelope, not services (getCallsTo118NumberStatus sends them next to `status`).
 _ENVELOPE_KEYS = {"success", "error", "message", "blockunpaidsuspension"}
@@ -781,7 +782,11 @@ def parse_services(*sources: tuple[str, Any]) -> list[Service]:
                 if b is None or key in seen:
                     continue
                 seen.add(key)
-                out.append(Service(key, f"{base}: {_118_LEVEL_LABELS.get(name, name)}", b, v))
+                label = _118_LEVEL_LABELS.get(name)
+                if label is not None and prefix != "callsto118":
+                    # Other envelopes retain their own prefix and the existing cost label.
+                    label = f"{base}: {label.partition(': ')[2]}"
+                out.append(Service(key, label or f"{base}: {name}", b, v))
             continue
         for k, v in data.items():
             if k.lower() in _ENVELOPE_KEYS:

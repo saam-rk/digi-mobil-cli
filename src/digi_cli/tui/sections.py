@@ -29,23 +29,27 @@ from textual.widget import Widget
 from textual.widgets import Button, DataTable, Select, Static
 from textual.worker import get_current_worker
 
-from digi_cli import config, session
+from digi_cli import config, i18n, session
 from digi_cli.commands import common
 from digi_cli.errors import DigiError
+from digi_cli.i18n import ntr, tr, tr_in
 from digi_cli.models import Contract, Invoice, Line, Usage
 from digi_cli.redact import mask
 from digi_cli.theme import BUCKET_GRADIENTS, GRAD_BRAND, GRAD_HERO, GRAD_PRODUCT, PALETTE, gradient_text
+from digi_cli.tui.lang import localize_bindings
 from digi_cli.tui.service import DigiService, is_fatal
 from digi_cli.ui import _line_header as header_text
 from digi_cli.ui import (
     bar,
     card,
+    contract_title,
     fmt_date,
     fmt_eur,
     fmt_gb,
     fmt_phone,
     fmt_time_left,
     invoice_status,
+    kind_label,
     kv_grid,
     line_badges,
     now_hm,
@@ -77,8 +81,15 @@ def open_path(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(path)])
 
 
-def plural(n: int, word: str) -> str:
-    return f"{n} {word}{'' if n == 1 else 's'}"
+def nav_key(index: int) -> str:
+    """The key of the ``index``-th section (from 1): 1 … 9, then 0 for the tenth."""
+    return str(index % 10)
+
+
+def products_and_contracts(n_products: int, n_contracts: int) -> str:
+    products = ntr("{n} product", "{n} products", n_products)
+    contracts = ntr("{n} contract", "{n} contracts", n_contracts)
+    return f"{products} · {contracts}"
 
 
 def line_label(ln: Line) -> str:
@@ -97,17 +108,16 @@ def error_card(exc: DigiError, retry_at: datetime | None = None) -> Panel:
     if exc.exit_code == 8:
         # The app never retries on its own; the person may, once DIGI's wait is over.
         if retry_at is not None:
-            body.append(f"\n\nDIGI can be asked again at {retry_at:%H:%M}; ", style="muted")
-            body.append("r", style="digi.accent")
-            body.append(" does nothing until then.", style="muted")
+            text = tr(
+                "DIGI can be asked again at {time}; [digi.accent]r[/] does nothing until then.",
+                time=f"{retry_at:%H:%M}",
+            )
         else:
-            body.append("\n\nWhen you have waited, press ", style="muted")
-            body.append("r", style="digi.accent")
-            body.append(" to try again.", style="muted")
+            text = tr("When you have waited, press [digi.accent]r[/] to try again.")
     else:
-        body.append("\n\nPress ", style="muted")
-        body.append("r", style="digi.accent")
-        body.append(" to try again.", style="muted")
+        text = tr("Press [digi.accent]r[/] to try again.")
+    body.append("\n\n")
+    body.append_text(Text.from_markup(text, style="muted"))
     return Panel(
         body,
         title=Text(f" ✗ {exc.code} ", style="badge.err"),
@@ -137,14 +147,14 @@ def mini_usage_card(u: Usage, bar_width: int) -> Panel:
     """Dense usage card for Home: the line goes in the border, then the headline figure and the gauges."""
     hero = Text()
     if u.unlimited:
-        hero.append_text(gradient_text("∞  Unlimited data", GRAD_HERO))
+        hero.append_text(gradient_text("∞  " + tr("Unlimited data"), GRAD_HERO))
     else:
         hero.append_text(gradient_text(fmt_gb(u.remaining_gb), GRAD_HERO))
-        hero.append(" available", style="muted")
+        hero.append(" " + tr("available"), style="muted")
         if u.total_gb:
-            hero.append(f" of {fmt_gb(u.total_gb)}", style="muted")
+            hero.append(" " + tr("of {total}", total=fmt_gb(u.total_gb)), style="muted")
     if u.days_left is not None:
-        hero.append(f"  ·  {u.days_left} day{'s' if u.days_left != 1 else ''} left", style="muted")
+        hero.append("  ·  " + ntr("{n} day left", "{n} days left", u.days_left), style="muted")
     parts: list[RenderableType] = [hero]
     if u.buckets:
         g = Table.grid(padding=(0, 2))
@@ -155,10 +165,12 @@ def mini_usage_card(u: Usage, bar_width: int) -> Panel:
             value = Text()
             value.append(fmt_gb(b.remaining_gb), style="bold")
             value.append(f" / {fmt_gb(b.total_gb)}", style="muted")
-            g.add_row(b.label, bar(b.percent_left / 100, BUCKET_GRADIENTS.get(b.kind, GRAD_PRODUCT), bar_width), value)
+            g.add_row(
+                tr(b.label), bar(b.percent_left / 100, BUCKET_GRADIENTS.get(b.kind, GRAD_PRODUCT), bar_width), value
+            )
         parts.append(g)
     if u.is_blocked:
-        parts.append(Text("Line blocked", style="err"))
+        parts.append(Text(tr("Line blocked"), style="err"))
     title = Text(" ")
     title.append_text(header_text(u.line))
     title.append(" ")
@@ -201,10 +213,11 @@ class Section(Vertical):
 
     def __init__(self) -> None:
         super().__init__(id=f"section-{self.KEY}", classes="section")
+        localize_bindings(self)
         self.data: Any = None
         self.stale = True
         self.updated_at: str | None = None
-        self._title = self.TITLE
+        self._title = tr(self.TITLE)
         self._subtitle = ""
         self._select_options: dict[str, list[tuple[str, str]]] = {}
 
@@ -254,7 +267,8 @@ class Section(Vertical):
     def _render_title(self) -> None:
         t = Text()
         t.append_text(gradient_text(self._title, GRAD_BRAND))
-        extra = " · ".join(x for x in (self._subtitle, f"updated {self.updated_at}" if self.updated_at else "") if x)
+        updated = tr("updated {time}", time=self.updated_at) if self.updated_at else ""
+        extra = " · ".join(x for x in (self._subtitle, updated) if x)
         if extra:
             t.append(f"   {extra}", style="muted")
         self.query_one(".section-title", Static).update(t)
@@ -280,7 +294,7 @@ class Section(Vertical):
         self.stale = True
         self.loading = False
         self.updated_at = None
-        self.set_title(self.TITLE)
+        self.set_title(tr(self.TITLE))
         self.body.update("")
         for dt in self.query_children(DataTable):
             dt.clear()
@@ -311,7 +325,7 @@ class Section(Vertical):
         except DigiError as exc:
             error = exc
         except Exception as exc:  # a bug must not kill the app: show it like any other error
-            error = DigiError(f"Unexpected error: {exc}")
+            error = DigiError(tr("Unexpected error: {error}", error=exc))
         self._deliver(self._failed if error else self._loaded, error or data)
 
     def _deliver(self, callback: Any, result: Any) -> None:
@@ -383,7 +397,7 @@ class Section(Vertical):
             except DigiError as exc:
                 self._deliver(self._action_failed, exc)
             except OSError as exc:
-                self._deliver(self._action_failed, DigiError(f"File operation failed: {exc}"))
+                self._deliver(self._action_failed, DigiError(tr("File operation failed: {error}", error=exc)))
             else:
                 self._deliver(done, result)
 
@@ -400,7 +414,7 @@ class Section(Vertical):
 
 class HomeSection(Section):
     KEY = "home"
-    TITLE = "Home"
+    TITLE = i18n.mark("Home")
     ICON = "⌂"
 
     def fetch(self) -> dict[str, Any]:
@@ -411,8 +425,8 @@ class HomeSection(Section):
         acc = d.get("account")
         name = acc.name if acc and acc.name else None
         self.set_title(
-            f"Hello, {name}" if name else "Hello",
-            f"{plural(len(d['lines']), 'product')} · {plural(len(d['contracts']), 'contract')}",
+            tr("Hello, {name}", name=name) if name else tr("Hello"),
+            products_and_contracts(len(d["lines"]), len(d["contracts"])),
         )
         parts: list[RenderableType] = []
 
@@ -438,25 +452,30 @@ class HomeSection(Section):
                     row_t.append("   ")
                 row_t.append_text(line_badges(ln))
                 row_t.append(f" {ln.alias or ln.product or ln.id}", style="bold")
-            parts.append(card(row_t, "Other products"))
+            parts.append(card(row_t, tr("Other products")))
 
         bills: list[tuple[Contract, Invoice]] = d["invoices"]
         if bills:
             t = table(
-                ("Contract", {"style": "bold"}),
-                ("Latest invoice", {"no_wrap": True}),
-                ("Amount", {"justify": "right", "style": "bold"}),
-                ("Status", {}),
+                (tr("Contract"), {"style": "bold"}),
+                (tr("Latest invoice"), {"no_wrap": True}),
+                (tr("Amount"), {"justify": "right", "style": "bold"}),
+                (tr("Status"), {}),
             )
             for ct, inv in bills:
-                t.add_row(ct.title, fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
-            parts.append(card(t, "Billing"))
+                t.add_row(contract_title(ct), fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
+            parts.append(card(t, tr("Billing")))
 
         for warning in d.get("warnings", []):
             parts.append(Text(f"  ! {warning}", style="warn"))
 
         tip = Text("\n  ")
-        for key, label in (("2", "usage"), ("3", "invoices"), ("r", "refresh"), ("ctrl+p", "all actions")):
+        for key, label in (
+            ("2", tr("usage")),
+            ("3", tr("invoices")),
+            ("r", tr("refresh")),
+            ("ctrl+p", tr("all actions")),
+        ):
             tip.append(f" {key} ", style="badge.mobile")
             tip.append(f" {label}   ", style="muted")
         parts.append(tip)
@@ -468,7 +487,7 @@ class HomeSection(Section):
 
 class UsageSection(Section):
     KEY = "usage"
-    TITLE = "Usage"
+    TITLE = i18n.mark("Usage")
     ICON = "◔"
 
     def fetch(self) -> list[tuple[Line, Usage | DigiError]]:
@@ -484,9 +503,9 @@ class UsageSection(Section):
 
     def show(self, items: list[tuple[Line, Usage | DigiError]]) -> None:
         n = len(items)
-        self.set_title("Usage", f"{n} mobile line{'s' if n != 1 else ''}")
+        self.set_title(tr("Usage"), ntr("{n} mobile line", "{n} mobile lines", n))
         if not items:
-            self.body.update(empty_card("There are no mobile lines in this account.", "Usage"))
+            self.body.update(empty_card(tr("There are no mobile lines in this account."), tr("Usage")))
             return
         width = self.content_width()
         full_bar = width - 52
@@ -506,7 +525,7 @@ class UsageSection(Section):
 
 class InvoicesSection(Section):
     KEY = "invoices"
-    TITLE = "Invoices"
+    TITLE = i18n.mark("Invoices")
     ICON = "€"
 
     BINDINGS: ClassVar = [
@@ -521,7 +540,7 @@ class InvoicesSection(Section):
 
     def compose_controls(self) -> Iterable[Widget]:
         with Horizontal(classes="controls"):
-            yield Select[str]([], prompt="Contract", id="invoice-contract", classes="picker")
+            yield Select[str]([], prompt=tr("Contract"), id="invoice-contract", classes="picker")
 
     def compose_content(self) -> Iterable[Widget]:
         yield Static(classes="section-body summary")
@@ -531,7 +550,7 @@ class InvoicesSection(Section):
     def on_mount(self) -> None:
         super().on_mount()
         dt = self.query_one(DataTable)
-        dt.add_columns("Date", "Invoice", "Amount", "Status", "PDF")
+        dt.add_columns(tr("Date"), tr("Invoice"), tr("Amount"), tr("Status"), "PDF")
         dt.display = False
         self.query_one(".controls").display = False
 
@@ -558,22 +577,22 @@ class InvoicesSection(Section):
         dt = self.query_one(DataTable)
         hint = self.query_one(".hint", Static)
         if not d["contracts"]:
-            self.set_title("Invoices", "prepaid only")
+            self.set_title(tr("Invoices"), tr("prepaid only"))
             dt.display = False
             hint.update("")
             self.body.update(
                 empty_card(
-                    "Prepaid contracts have no invoices.",
-                    "Invoices",
-                    hint="Your top-ups are in the Top-ups section (press 4).",
+                    tr("Prepaid contracts have no invoices."),
+                    tr("Invoices"),
+                    hint=tr("Your top-ups are in the Top-ups section (press 4)."),
                 )
             )
             return
         ct: Contract = d["contract"]
         self.selected_contract = ct.id
-        self.sync_select("invoice-contract", [(c.title, c.id) for c in d["contracts"]], ct.id)
+        self.sync_select("invoice-contract", [(contract_title(c), c.id) for c in d["contracts"]], ct.id)
         invoices: list[Invoice] = d["invoices"]
-        self.set_title("Invoices", f"{ct.title} · {len(invoices)} invoices")
+        self.set_title(tr("Invoices"), f"{contract_title(ct)} · " + ntr("{n} invoice", "{n} invoices", len(invoices)))
 
         tiles: list[Stat] = []
         est = d.get("estimate")
@@ -581,25 +600,29 @@ class InvoicesSection(Section):
             period = (
                 f"{fmt_date(est.period_start, False)} → {fmt_date(est.period_end, False)}" if est.period_start else ""
             )
-            tiles.append(("Next invoice (estimate)", gradient_text(fmt_eur(est.amount_eur), GRAD_HERO), period))
+            tiles.append((tr("Next invoice (estimate)"), gradient_text(fmt_eur(est.amount_eur), GRAD_HERO), period))
         if invoices:
             last = invoices[0]
             value = Text(fmt_eur(last.amount_eur), style="bold")
-            tiles.append((f"Latest · {fmt_date(last.date)}", value, invoice_status(last)))
+            tiles.append((tr("Latest · {date}", date=fmt_date(last.date)), value, invoice_status(last)))
             amounts = [i.amount_eur for i in reversed(invoices) if i.amount_eur is not None][-12:]
             if amounts:
                 trend = Text()
                 trend.append_text(sparkline(amounts))
-                avg = Text(f"avg {fmt_eur(sum(amounts) / len(amounts))} · max {fmt_eur(max(amounts))}", style="muted")
-                tiles.append((f"Trend · last {len(amounts)}", trend, avg))
+                avg = Text(
+                    tr("avg {avg} · max {max}", avg=fmt_eur(sum(amounts) / len(amounts)), max=fmt_eur(max(amounts))),
+                    style="muted",
+                )
+                tiles.append((tr("Trend · last {n}", n=len(amounts)), trend, avg))
         pending = [i for i in invoices if (i.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}]
         summary: list[RenderableType] = []
         if tiles:
             summary.append(stats_view(tiles, self.content_width()))
         if pending:
-            summary.append(Text(f" ● {plural(len(pending), 'invoice')} pending payment", style="err"))
+            pending_text = ntr("{n} invoice pending payment", "{n} invoices pending payment", len(pending))
+            summary.append(Text(f" ● {pending_text}", style="err"))
         if not invoices:
-            summary.append(empty_card("There are no invoices for this contract yet.", None))
+            summary.append(empty_card(tr("There are no invoices for this contract yet."), None))
         self.body.update(Group(*summary))
 
         cursor = dt.cursor_row if dt.row_count else 0
@@ -624,10 +647,10 @@ class InvoicesSection(Section):
 
     def _render_hint(self) -> None:
         t = Text(" ")
-        for key, label in (("↑↓", "choose"), ("d", "download PDF"), ("o", "open it")):
+        for key, label in (("↑↓", tr("choose")), ("d", tr("download PDF")), ("o", tr("open it"))):
             t.append(f" {key} ", style="badge.mobile")
             t.append(f" {label}  ", style="muted")
-        t.append(f"\n  PDFs are saved to {downloads_dir()}", style="muted")
+        t.append("\n  " + tr("PDFs are saved to {folder}", folder=downloads_dir()), style="muted")
         self.query_one(".hint", Static).update(t)
 
     def on_select_changed(self, event: Select.Changed) -> None:
@@ -647,41 +670,48 @@ class InvoicesSection(Section):
     def action_download(self) -> None:
         inv = self._selected_invoice()
         if inv is None:
-            self.app.notify("Choose an invoice first.", severity="warning")
+            self.app.notify(tr("Choose an invoice first."), severity="warning")
             return
         if not inv.url:
-            self.app.notify("DIGI offers no PDF for that invoice.", severity="warning")
+            self.app.notify(tr("DIGI offers no PDF for that invoice."), severity="warning")
             return
         folder = downloads_dir()
-        self.app.notify(f"Downloading invoice {inv.id or ''}…", timeout=2)
+        self.app.notify(tr("Downloading invoice {id}…", id=inv.id or ""), timeout=2)
         self.run_in_thread(lambda: self.service.download_invoice(inv, folder), self._downloaded, "download")
 
     def _downloaded(self, result: tuple[Path, bool]) -> None:
         path, existed = result
         self.last_download = path
         if existed:
-            self.app.notify(f"Already downloaded (not overwritten):\n{path}\nPress o to open it.", timeout=8)
+            self.app.notify(
+                tr("Already downloaded (not overwritten):\n{path}\nPress o to open it.", path=path), timeout=8
+            )
         else:
-            self.app.notify(f"Saved:\n{path}\nPress o to open it.", title="PDF downloaded", timeout=8)
+            self.app.notify(tr("Saved:\n{path}\nPress o to open it.", path=path), title=tr("PDF downloaded"), timeout=8)
 
     def action_open_last(self) -> None:
         if self.last_download is None or not self.last_download.exists():
-            self.app.notify("Download an invoice first (d).", severity="warning")
+            self.app.notify(tr("Download an invoice first (d)."), severity="warning")
             return
         try:
             open_path(self.last_download)
         except OSError as exc:
-            self.app.notify(f"Could not open it: {exc}", severity="error")
+            self.app.notify(tr("Could not open it: {error}", error=exc), severity="error")
 
 
 # -- top-ups ---------------------------------------------------------------------------------
 
-PERIODS = [("Last 30 days", "30"), ("Last 90 days", "90"), ("Last 6 months", "180"), ("Last year", "366")]
+PERIODS = [
+    (i18n.mark("Last 30 days"), "30"),
+    (i18n.mark("Last 90 days"), "90"),
+    (i18n.mark("Last 6 months"), "180"),
+    (i18n.mark("Last year"), "366"),
+]
 
 
 class TopUpsSection(Section):
     KEY = "topups"
-    TITLE = "Top-ups"
+    TITLE = i18n.mark("Top-ups")
     ICON = "↻"
 
     def __init__(self) -> None:
@@ -691,8 +721,14 @@ class TopUpsSection(Section):
 
     def compose_controls(self) -> Iterable[Widget]:
         with Horizontal(classes="controls"):
-            yield Select[str]([], prompt="Line", id="topup-line", classes="picker")
-            yield Select[str](PERIODS, value="90", allow_blank=False, id="topup-days", classes="picker short")
+            yield Select[str]([], prompt=tr("Line"), id="topup-line", classes="picker")
+            yield Select[str](
+                [(tr(label), value) for label, value in PERIODS],
+                value=str(self.days),
+                allow_blank=False,
+                id="topup-days",
+                classes="picker short",
+            )
 
     def compose_content(self) -> Iterable[Widget]:
         yield Static(classes="section-body summary")
@@ -701,7 +737,7 @@ class TopUpsSection(Section):
     def on_mount(self) -> None:
         super().on_mount()
         dt = self.query_one(DataTable)
-        dt.add_columns("Date", "Line", "Amount", "Method")
+        dt.add_columns(tr("Date"), tr("Line"), tr("Amount"), tr("Method"))
         dt.display = False
         self.query_one("#topup-line").display = False
 
@@ -725,30 +761,38 @@ class TopUpsSection(Section):
         dt = self.query_one(DataTable)
         if not d["lines"]:
             dt.display = False
-            self.body.update(empty_card("There are no mobile lines in this account.", "Top-ups"))
+            self.body.update(empty_card(tr("There are no mobile lines in this account."), tr("Top-ups")))
             return
         line: Line = d["line"]
         self.selected_line = line.id
         self.sync_select("topup-line", [(line_label(ln), ln.id) for ln in d["lines"]], line.id)
         items = d["recharges"]
-        self.set_title("Top-ups", line_label(line))
+        self.set_title(tr("Top-ups"), line_label(line))
         dt.clear()
         for r in items:
             dt.add_row(
                 fmt_date(r.date),
                 Text(fmt_phone(r.msisdn) if r.msisdn else "—", style="digi.accent"),
                 Text(fmt_eur(r.amount_eur), style="bold", justify="right"),
-                Text(r.method or "—", style="muted"),
+                Text(tr(r.method) if r.method else "—", style="muted"),
             )
         dt.display = bool(items)
         if not items:
-            note = "Postpaid lines are billed in Invoices (press 3)." if not line.is_prepaid else None
-            self.body.update(empty_card(f"No top-ups in the last {d['days']} days.", None, hint=note))
+            note = tr("Postpaid lines are billed in Invoices (press 3).") if not line.is_prepaid else None
+            self.body.update(empty_card(tr("No top-ups in the last {days} days.", days=d["days"]), None, hint=note))
             return
         total = sum(r.amount_eur or 0 for r in items)
         tiles: list[Stat] = [
-            ("Total topped up", gradient_text(fmt_eur(total), GRAD_HERO), plural(len(items), "top-up")),
-            (f"Latest · {fmt_date(items[0].date)}", Text(fmt_eur(items[0].amount_eur), style="bold"), None),
+            (
+                tr("Total topped up"),
+                gradient_text(fmt_eur(total), GRAD_HERO),
+                ntr("{n} top-up", "{n} top-ups", len(items)),
+            ),
+            (
+                tr("Latest · {date}", date=fmt_date(items[0].date)),
+                Text(fmt_eur(items[0].amount_eur), style="bold"),
+                None,
+            ),
         ]
         self.body.update(stats_view(tiles, self.content_width()))
 
@@ -768,7 +812,7 @@ class TopUpsSection(Section):
 
 class LinesSection(Section):
     KEY = "lines"
-    TITLE = "Lines"
+    TITLE = i18n.mark("Lines")
     ICON = "≡"
 
     def compose_content(self) -> Iterable[Widget]:
@@ -779,7 +823,7 @@ class LinesSection(Section):
     def on_mount(self) -> None:
         super().on_mount()
         dt = self.query_one(DataTable)
-        dt.add_columns("#", "Type", "Number / ID", "Name", "Product", "Contract")
+        dt.add_columns("#", tr("Type"), tr("Number / ID"), tr("Name"), tr("Product"), tr("Contract"))
         dt.display = False
 
     def fetch(self) -> list[Contract]:
@@ -787,8 +831,8 @@ class LinesSection(Section):
 
     def show(self, contracts: list[Contract]) -> None:
         lines = common.all_lines(contracts)
-        titles = {c.id: c.title for c in contracts}
-        self.set_title("Lines", f"{plural(len(lines), 'product')} · {plural(len(contracts), 'contract')}")
+        titles = {c.id: contract_title(c) for c in contracts}
+        self.set_title(tr("Lines"), products_and_contracts(len(lines), len(contracts)))
         dt = self.query_one(DataTable)
         dt.clear()
         for i, ln in enumerate(lines, 1):
@@ -805,21 +849,24 @@ class LinesSection(Section):
         summary = Text()
         for c in contracts:
             summary.append(" ● ", style="digi.cyan")
-            summary.append(c.title, style="bold")
-            summary.append(f"  {plural(len(c.lines), 'product')}", style="muted")
+            summary.append(contract_title(c), style="bold")
+            summary.append("  " + ntr("{n} product", "{n} products", len(c.lines)), style="muted")
             if c.is_prepaid:
-                summary.append("  prepaid", style="digi.yellow")
+                summary.append("  " + tr("prepaid"), style="digi.yellow")
             summary.append("\n")
         if default:
-            summary.append(f" Default line: {default}", style="muted")
+            summary.append(" " + tr("Default line: {line}", line=default), style="muted")
             problem = common.saved_line_problem(lines)
             if problem is not None:
-                summary.append(f" · it {problem}, so the first line of each kind is used", style="warn")
-                summary.append("\n Remove it with: digi config unset default_line", style="muted")
-        self.body.update(summary if lines else empty_card("There are no lines in this account.", "Lines"))
+                summary.append(
+                    " · " + tr("it {problem}, so the first line of each kind is used", problem=tr(problem)),
+                    style="warn",
+                )
+                summary.append("\n " + tr("Change it in Settings (press 0)."), style="muted")
+        self.body.update(summary if lines else empty_card(tr("There are no lines in this account."), tr("Lines")))
         hint = Text(" ")
         hint.append(" enter ", style="badge.mobile")
-        hint.append(" open the line (services, PUK or fiber)", style="muted")
+        hint.append(" " + tr("open the line (services, PUK or fiber)"), style="muted")
         self.query_one(".hint", Static).update(hint if lines else "")
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -832,7 +879,7 @@ class LinesSection(Section):
         elif ln.kind == "fiber":
             self.digi_app.open_fiber(ln)
         else:
-            self.app.notify(f"There is nothing else to show for {ln.kind_label} products yet.")
+            self.app.notify(tr("There is nothing else to show for {kind} products yet.", kind=kind_label(ln)))
 
 
 # -- line: services and PUK -----------------------------------------------------------------
@@ -840,7 +887,7 @@ class LinesSection(Section):
 
 class LineSection(Section):
     KEY = "line"
-    TITLE = "Services & PUK"
+    TITLE = i18n.mark("Services & PUK")
     ICON = "◈"
 
     BINDINGS: ClassVar = [Binding("p", "toggle_puk", "Show/hide PUK")]
@@ -853,8 +900,8 @@ class LineSection(Section):
 
     def compose_controls(self) -> Iterable[Widget]:
         with Horizontal(classes="controls"):
-            yield Select[str]([], prompt="Line", id="line-select", classes="picker")
-            yield Button("Show PUK", id="puk-button", variant="primary", classes="small")
+            yield Select[str]([], prompt=tr("Line"), id="line-select", classes="picker")
+            yield Button(tr("Show PUK"), id="puk-button", variant="primary", classes="small")
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -877,36 +924,38 @@ class LineSection(Section):
     def show(self, d: dict[str, Any]) -> None:
         if not d["lines"]:
             self.query_one("#puk-button").display = False
-            self.body.update(empty_card("There are no mobile lines in this account.", "Services & PUK"))
+            self.body.update(empty_card(tr("There are no mobile lines in this account."), tr("Services & PUK")))
             return
         line: Line = d["line"]
         self.selected_line = line.id
         self.query_one("#puk-button").display = True
         self.sync_select("line-select", [(line_label(ln), ln.id) for ln in d["lines"]], line.id)
-        self.set_title("Services & PUK", line_label(line))
+        self.set_title(tr("Services & PUK"), line_label(line))
 
-        t = table(("Service", {"style": "bold"}), ("Status", {"no_wrap": True}))
+        t = table((tr("Service"), {"style": "bold"}), (tr("Status"), {"no_wrap": True}))
         for s in d["services"]:
-            t.add_row(s.label, status_dot(s.active))
-        services: RenderableType = t if d["services"] else Text("DIGI returned no services for this line.", "muted")
+            t.add_row(tr(s.label), status_dot(s.active))
+        services: RenderableType = t if d["services"] else Text(tr("DIGI returned no services for this line."), "muted")
 
         value = self.puk.get(line.id)
         puk_text = Text()
         if value and self.reveal:
             puk_text.append(value, style="digi.accent")
-            puk_text.append("   p to hide", style="muted")
+            puk_text.append("   " + tr("p to hide"), style="muted")
         else:
             puk_text.append(mask(value, 2) if value else "••••••••", style="bold")
-            puk_text.append("   p to show it", style="muted")
+            puk_text.append("   " + tr("p to show it"), style="muted")
         puk_card = card(
             Group(
-                kv_grid([("PUK", puk_text)]), Text(""), Text("Only for unlocking your SIM. Never share it.", "muted")
+                kv_grid([("PUK", puk_text)]),
+                Text(""),
+                Text(tr("Only for unlocking your SIM. Never share it."), "muted"),
             ),
-            "PUK code",
+            tr("PUK code"),
         )
-        self.body.update(Group(card(Group(header_text(line), Text(""), services), "Line services"), puk_card))
+        self.body.update(Group(card(Group(header_text(line), Text(""), services), tr("Line services")), puk_card))
         button = self.query_one("#puk-button", Button)
-        button.label = "Hide PUK" if value and self.reveal else "Show PUK"
+        button.label = tr("Hide PUK") if value and self.reveal else tr("Show PUK")
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id != "line-select" or event.value is Select.NULL:
@@ -959,7 +1008,7 @@ class LineSection(Section):
 
 class FiberSection(Section):
     KEY = "fiber"
-    TITLE = "Fiber"
+    TITLE = i18n.mark("Fiber")
     ICON = "◎"
 
     def __init__(self) -> None:
@@ -968,7 +1017,7 @@ class FiberSection(Section):
 
     def compose_controls(self) -> Iterable[Widget]:
         with Horizontal(classes="controls"):
-            yield Select[str]([], prompt="Fiber", id="fiber-select", classes="picker")
+            yield Select[str]([], prompt=tr("Fiber"), id="fiber-select", classes="picker")
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -993,29 +1042,29 @@ class FiberSection(Section):
 
     def show(self, d: dict[str, Any]) -> None:
         if not d["lines"]:
-            self.body.update(empty_card("There is no fiber in this account.", "Fiber"))
+            self.body.update(empty_card(tr("There is no fiber in this account."), tr("Fiber")))
             return
         line: Line = d["line"]
         self.selected_line = line.id
         self.sync_select("fiber-select", [(line_label(ln), ln.id) for ln in d["lines"]], line.id)
         f = d["fiber"]
-        self.set_title("Fiber", line.alias or line.product or line.id)
+        self.set_title(tr("Fiber"), line.alias or line.product or line.id)
         speed = Text()
         if f.speed:
             speed.append_text(gradient_text(f.speed, GRAD_HERO))
-            speed.append("  contracted speed", style="muted")
+            speed.append("  " + tr("contracted speed"), style="muted")
         rows = [
-            ("Status", f.status),
-            ("Address", f.address),
+            (tr("Status"), f.status),
+            (tr("Address"), f.address),
             ("Router", f.router_model),
-            ("Serial number", f.router_serial),
+            (tr("Serial number"), f.router_serial),
             ("Wi-Fi", Text(f.wifi_ssid, style="digi.accent") if f.wifi_ssid else None),
         ]
         parts: list[RenderableType] = [header_text(line), Text("")]
         if f.speed:
             parts += [speed, Text("")]
         parts.append(kv_grid(rows))
-        self.body.update(card(Group(*parts), "Fiber and router"))
+        self.body.update(card(Group(*parts), tr("Fiber and router")))
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id != "fiber-select" or event.value is Select.NULL:
@@ -1030,7 +1079,7 @@ class FiberSection(Section):
 
 class NotificationsSection(Section):
     KEY = "notifications"
-    TITLE = "Notifications"
+    TITLE = i18n.mark("Notifications")
     ICON = "◆"
 
     def fetch(self) -> list[Any]:
@@ -1038,15 +1087,15 @@ class NotificationsSection(Section):
 
     def show(self, items: list[Any]) -> None:
         unread = sum(1 for n in items if n.read is False)
-        self.set_title("Notifications", f"{unread} unread" if items else "")
+        self.set_title(tr("Notifications"), tr("{n} unread", n=unread) if items else "")
         if not items:
-            self.body.update(empty_card("You have no notifications.", "Notifications"))
+            self.body.update(empty_card(tr("You have no notifications."), tr("Notifications")))
             return
         rows: list[RenderableType] = []
         for n in items:
             head = Text()
             head.append("● " if n.read is False else "○ ", style="digi.cyan" if n.read is False else "muted")
-            head.append(n.title or "(untitled)", style="bold")
+            head.append(n.title or tr("(untitled)"), style="bold")
             if n.date:
                 head.append(f"  {fmt_date(n.date)}", style="muted")
             rows.append(head)
@@ -1059,15 +1108,15 @@ class NotificationsSection(Section):
 
 class AccountSection(Section):
     KEY = "account"
-    TITLE = "Account"
+    TITLE = i18n.mark("Account")
     ICON = "◐"
 
     def compose_content(self) -> Iterable[Widget]:
         with VerticalScroll(classes="section-scroll"):
             yield Static(classes="section-body")
             with Horizontal(classes="buttons"):
-                yield Button("Sign in again", id="relogin", variant="primary")
-                yield Button("Sign out", id="logout", variant="error")
+                yield Button(tr("Sign in again"), id="relogin", variant="primary")
+                yield Button(tr("Sign out"), id="logout", variant="error")
 
     def fetch(self) -> dict[str, Any]:
         sess = session.load(required=False)
@@ -1085,7 +1134,6 @@ class AccountSection(Section):
             "session": sess.public_dict() if sess else None,
             "expires_with_bearer": sess.expires_with_bearer if sess else False,
             "source": sess.source if sess else None,
-            "settings": {k: config.load_settings().get(k) for k in config.SETTINGS_KEYS},
         }
 
     def show(self, d: dict[str, Any]) -> None:
@@ -1093,49 +1141,46 @@ class AccountSection(Section):
         parts: list[RenderableType] = []
         if acc is not None:
             rows: list[tuple[str, Any]] = [
-                ("Name", acc.full_name or None),
-                ("Username", acc.username),
-                ("Email", acc.email),
-                ("Contact phone", fmt_phone(acc.phone_contact) if acc.phone_contact else None),
-                ("Document", acc.document),
-                ("Customer ID", acc.client_id),
+                (tr("Name"), acc.full_name or None),
+                (tr("Username"), acc.username),
+                (tr("Email"), acc.email),
+                (tr("Contact phone"), fmt_phone(acc.phone_contact) if acc.phone_contact else None),
+                (tr("Document"), acc.document),
+                (tr("Customer ID"), acc.client_id),
             ]
-            parts.append(card(kv_grid(rows), "My account", "the document is masked"))
+            parts.append(card(kv_grid(rows), tr("My account"), tr("the document is masked")))
         elif d["account_error"]:
-            parts.append(empty_card(d["account_error"], "My account"))
+            parts.append(empty_card(d["account_error"], tr("My account")))
 
         s = d["session"]
         if s:
             minutes = s.get("expires_in_minutes")
             if not s.get("logged_in"):
-                expires: Any = Text("already expired", style="err")
+                expires: Any = Text(tr("already expired"), style="err")
             elif minutes is None:
-                expires = Text("unknown (DIGI's token does not say)", style="muted")
+                expires = Text(tr("unknown (DIGI's token does not say)"), style="muted")
             else:
                 stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
                 fraction = session_left_fraction(minutes, expires_with_bearer=d["expires_with_bearer"])
                 expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
             if not s.get("logged_in"):
-                state = Text("● expired", style="err")
+                state = Text("● " + tr("expired"), style="err")
             elif acc is not None:  # DIGI answered with this session
-                state = Text("● active", style="ok")
+                state = Text("● " + tr_in("session", "active"), style="ok")
             else:  # DIGI could not be asked: say no more than what is saved
-                state = Text.assemble(("● saved", "ok"), (" · not confirmed by DIGI", "muted"))
+                state = Text.assemble(("● " + tr("saved"), "ok"), (" · " + tr("not confirmed by DIGI"), "muted"))
+            source = tr("DIGI_TOKEN environment variable") if d["source"] == "env" else tr("saved on this computer")
             srows: list[tuple[str, Any]] = [
-                ("Status", state),
-                ("Expires", expires),
-                ("Source", "DIGI_TOKEN environment variable" if d["source"] == "env" else "saved on this computer"),
+                (tr("Status"), state),
+                (tr("Expires"), expires),
+                (tr("Source"), source),
                 ("Token", s.get("token")),
                 ("Cookies", ", ".join(s.get("cookies") or []) or None),
-                ("Imported", fmt_date(s.get("imported_at")) if s.get("imported_at") else None),
+                (tr("Imported"), fmt_date(s.get("imported_at")) if s.get("imported_at") else None),
             ]
-            parts.append(card(kv_grid(srows), "Mi DIGI session", "the token is never shown in full"))
+            parts.append(card(kv_grid(srows), tr("Mi DIGI session"), tr("the token is never shown in full")))
 
-        settings: list[tuple[str, RenderableType | None]] = [
-            (k.replace("_", " ").capitalize(), str(v) if v else None) for k, v in d["settings"].items()
-        ]
-        settings.append(("Folder", str(config.config_dir())))
-        parts.append(card(kv_grid(settings), "Settings", "change them with: digi config set"))
+        parts.append(Text(" " + tr("Language, default line and contract: Settings (press 0)."), style="muted"))
         self.body.update(Group(*parts))
         self.query_one("#logout", Button).disabled = d["source"] == "env"
 
@@ -1144,6 +1189,224 @@ class AccountSection(Section):
             self.digi_app.action_login()
         elif event.button.id == "logout":
             self.digi_app.action_logout()
+
+
+# -- settings ----------------------------------------------------------------------------------
+
+AUTO = "__auto__"  # the "no default" choice of the default line and contract
+
+
+class SettingsSection(Section):
+    """Language, default line and default contract: saved in settings.json, so the CLI uses them too.
+
+    The language works without DIGI. The lists of lines and contracts come from the service's cache (or one
+    request when nothing is loaded yet); when DIGI cannot be asked, the saved values are still shown.
+    """
+
+    KEY = "settings"
+    TITLE = i18n.mark("Settings")
+    ICON = "✱"
+
+    def __init__(self) -> None:
+        super().__init__()
+        # What each select shows because this section put it there: a Changed event with that value (Textual
+        # sends one when a select is mounted or filled) is not the person choosing anything.
+        self._shown: dict[str, str] = {}
+        self._settings_error: str | None = None
+
+    def compose_content(self) -> Iterable[Widget]:
+        with VerticalScroll(classes="section-scroll"):
+            yield Static(Text(tr("Language"), style="label"), classes="setting-label")
+            yield Select[str](
+                [(name, code) for code, name in i18n.LANGUAGES.items()],
+                value=i18n.language(),
+                allow_blank=False,
+                id="setting-language",
+                classes="picker",
+            )
+            yield Static(classes="setting-note", id="language-note")
+            yield Static(Text(tr("Default line"), style="label"), classes="setting-label")
+            yield Select[str](
+                [(tr("Automatic"), AUTO)], value=AUTO, allow_blank=False, id="setting-line", classes="picker"
+            )
+            yield Static(Text(tr("Default contract"), style="label"), classes="setting-label")
+            yield Select[str](
+                [(tr_in("contract", "Automatic"), AUTO)],
+                value=AUTO,
+                allow_blank=False,
+                id="setting-contract",
+                classes="picker",
+            )
+            yield Static(classes="section-body")
+
+    def focus_primary(self) -> None:
+        self.query_one("#setting-language", Select).focus()
+
+    def activate(self) -> None:
+        if self.data is None and not self.loading:
+            self._show_settings(None)  # the saved values at once, before (or without) DIGI
+        if not self.stale:
+            return
+        blocked = self.service.blocked
+        if blocked is not None:
+            # DIGI asked to wait: the language still works, the lists of lines can wait.
+            self._failed(blocked)
+            return
+        self.reload()
+
+    def fetch(self) -> list[Contract]:
+        return self.service.contracts()
+
+    def show(self, contracts: list[Contract]) -> None:
+        self.updated_at = None  # settings are not DIGI data: no "updated at" in the title
+        self._settings_error = None
+        self._show_settings(contracts)
+
+    def _failed(self, exc: DigiError) -> None:
+        # Settings must keep working without DIGI: no error card and no sign-in screen from here.
+        self.loading = False
+        self.stale = True
+        self.data = None
+        self._settings_error = exc.message
+        self._show_settings(None)
+
+    def redraw_from(self, previous: SettingsSection) -> None:
+        """Restore the previous result without retrying a request just to translate the UI."""
+        self.data = previous.data
+        self.stale = previous.stale or previous.loading
+        self._settings_error = previous._settings_error
+        self._show_settings(self.data, show_loading=False)
+
+    def reset_language_picker(self) -> None:
+        self._set_select("setting-language", [(n, c) for c, n in i18n.LANGUAGES.items()], i18n.language())
+
+    def _show_settings(self, contracts: list[Contract] | None, *, show_loading: bool = True) -> None:
+        settings = config.load_settings()
+        lines = common.all_lines(contracts) if contracts else []
+
+        line_opts = [(tr("Automatic: the first line of each kind"), AUTO)]
+        line_opts += [(f"{line_label(ln)} · {kind_label(ln)}", ln.msisdn or ln.id) for ln in lines]
+        line_value = self._current_value(settings.get("default_line"), line_opts, self._line_key(lines))
+        contract_opts = [(tr("Automatic: the first contract"), AUTO)]
+        contract_opts += [(contract_title(c), c.id) for c in contracts or []]
+        contract_value = self._current_value(
+            settings.get("default_contract"), contract_opts, self._contract_key(contracts or [])
+        )
+        self._set_select("setting-line", line_opts, line_value)
+        self._set_select("setting-contract", contract_opts, contract_value)
+        self.reset_language_picker()
+
+        note = Text(
+            tr("The app and the digi commands speak this language. JSON output is always in English."), style="muted"
+        )
+        env = os.environ.get(i18n.ENV_VAR)
+        if i18n.normalize(env):
+            note.append(
+                "\n"
+                + tr(
+                    "{var}={value} is set in your environment: it wins over this setting.", var=i18n.ENV_VAR, value=env
+                ),
+                style="warn",
+            )
+        self.query_one("#language-note", Static).update(note)
+
+        body = Text()
+        if self._settings_error:
+            body.append(
+                tr("Your lines could not be loaded: {error}", error=tr(self._settings_error)) + "\n\n", style="warn"
+            )
+        elif contracts is None and show_loading:
+            body.append(tr("Loading your lines and contracts…") + "\n\n", style="muted")
+        body.append(tr("Saved on this computer, in {folder}", folder=config.config_dir()), style="muted")
+        body.append("\n" + tr("Also from the terminal: digi config set language es"), style="muted")
+        self.body.update(body)
+
+    @staticmethod
+    def _line_key(lines: list[Line]) -> Any:
+        def key(saved: str) -> str | None:
+            try:
+                found = common._find_line(lines, saved)
+            except DigiError:
+                return None
+            return found.msisdn or found.id
+
+        return key
+
+    @staticmethod
+    def _contract_key(contracts: list[Contract]) -> Any:
+        def key(saved: str) -> str | None:
+            try:
+                return common._find_contract(contracts, saved, postpaid=False).id
+            except DigiError:
+                return None
+
+        return key
+
+    @staticmethod
+    def _current_value(saved: Any, options: list[tuple[str, str]], resolve: Any) -> str:
+        """The option of the saved value; a value that matches no option is kept visible as it is."""
+        saved = str(saved or "").strip()
+        if not saved:
+            return AUTO
+        values = {value for _, value in options}
+        if saved in values:
+            return saved
+        found = resolve(saved) if len(options) > 1 else None
+        if found in values:
+            return found
+        options.append((saved, saved))
+        return saved
+
+    def _set_select(self, select_id: str, options: list[tuple[str, str]], value: str) -> None:
+        select: Select[str] = self.query_one(f"#{select_id}", Select)
+        with select.prevent(Select.Changed):
+            if self._select_options.get(select_id) != options:
+                select.set_options(options)
+                self._select_options[select_id] = options
+            if select.value != value:
+                select.value = value
+        self._shown[select_id] = value
+
+    def forget(self) -> None:
+        self.workers.cancel_node(self)
+        self.data = None
+        self.stale = True
+        self.loading = False
+        self._select_options.clear()
+        self._shown.clear()
+        self._settings_error = None
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        select_id = event.select.id or ""
+        if event.value is Select.NULL or select_id not in self._shown:
+            return
+        value = str(event.value)
+        if value == self._shown[select_id]:
+            return
+        if select_id == "setting-language":
+            if value != i18n.language():
+                # Not from this handler: the change rebuilds every section, this one included.
+                self.app.call_later(self.digi_app.change_language, value)
+            return
+        key = {"setting-line": "default_line", "setting-contract": "default_contract"}.get(select_id)
+        if key is None:
+            return
+        try:
+            settings = config.load_settings()
+            if value == AUTO:
+                settings.pop(key, None)
+            else:
+                settings[key] = value
+            config.save_settings(settings)
+        except OSError as exc:
+            self._set_select(select_id, self._select_options[select_id], self._shown[select_id])
+            self.app.notify(tr("File operation failed: {error}", error=exc), severity="error")
+            return
+        self._shown[select_id] = value
+        for section in self.digi_app.sections.values():
+            if section is not self:
+                section.stale = True  # drawn again from the cache when opened, with the new default
+        self.app.notify(tr("Saved. The digi commands use it too."), timeout=3)
 
 
 SECTIONS: list[type[Section]] = [
@@ -1156,4 +1419,5 @@ SECTIONS: list[type[Section]] = [
     FiberSection,
     NotificationsSection,
     AccountSection,
+    SettingsSection,
 ]

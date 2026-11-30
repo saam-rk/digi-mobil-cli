@@ -12,6 +12,7 @@ from platformdirs import user_config_dir
 
 from digi_cli import APP_NAME
 from digi_cli.errors import UsageError
+from digi_cli.i18n import tr
 
 DEFAULT_API_BASE = "https://midigi-backend-es.digimobil.es"
 WEB_LOGIN_URL = "https://midigi.digimobil.es/login"
@@ -20,13 +21,15 @@ ALLOWED_DOMAIN = "digimobil.es"
 SETTINGS_KEYS = {
     "default_line": "Default line (number, alias or ID) for usage/services/puk…",
     "default_contract": "Default contract (ID, number or alias) for invoices…",
+    "language": "Language of the output for people: en (English, the default) or es (Spanish). JSON stays English.",
 }
 
 
-def config_dir() -> Path:
+def config_dir(create: bool = True) -> Path:
     override = os.environ.get("DIGI_CONFIG_DIR")
     path = Path(override) if override else Path(user_config_dir(APP_NAME, appauthor=False, roaming=True))
-    path.mkdir(parents=True, exist_ok=True)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -50,8 +53,8 @@ def api_base() -> str:
     base = os.environ.get("DIGI_API_BASE", DEFAULT_API_BASE).rstrip("/")
     if not is_allowed_host(base):
         raise UsageError(
-            f"DIGI_API_BASE is not an HTTPS host of {ALLOWED_DOMAIN}: {base}",
-            hint="For security, your session is only sent to *.digimobil.es.",
+            tr("DIGI_API_BASE is not an HTTPS host of {domain}: {base}", domain=ALLOWED_DOMAIN, base=base),
+            hint=tr("For security, your session is only sent to *.digimobil.es."),
         )
     return base
 

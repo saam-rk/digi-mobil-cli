@@ -9,6 +9,7 @@ import typer
 from digi_cli import output
 from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, select_line
 from digi_cli.errors import DigiError, NotFound
+from digi_cli.i18n import tr
 from digi_cli.models import parse_fiber, parse_notifications, parse_recharges, parse_services
 from digi_cli.redact import mask
 from digi_cli.ui import render_fiber, render_notifications, render_puk, render_recharges, render_services
@@ -29,13 +30,13 @@ def recharges(
         if last_only:
             ids = [ct.id for ct in contracts if ct.is_prepaid] or [ct.id for ct in contracts]
             items = parse_recharges(c.last_recharge(ids))
-            title = "Latest top-up"
+            title = tr("Latest top-up")
         else:
             ln = select_line(lines, line)
             end = date.today()
             start = end - timedelta(days=days)
             items = parse_recharges(c.topup_history(ln.msisdn or "", start.isoformat(), end.isoformat()))
-            title = f"Top-ups · last {days} days"
+            title = tr("Top-ups · last {days} days", days=days)
     output.emit({"title": title, "recharges": items}, render_recharges)
 
 
@@ -45,7 +46,7 @@ def services(line: str = LINE_ARG) -> None:
     with client() as c, output.working():
         ln = select_line(all_lines(fetch_contracts(c)), line)
         if not ln.msisdn:
-            raise NotFound("That line has no associated number.")
+            raise NotFound(tr("That line has no associated number."))
         sources = [("services", c.services_status(ln.msisdn))]
         for key, fn in (("commercialcallsblock", c.commercial_calls_block), ("callsto118", c.calls_118)):
             try:
@@ -68,7 +69,7 @@ def puk(
     value = raw.get("puk") if isinstance(raw, dict) else raw
     value = str(value or "")
     if not value:
-        raise NotFound("DIGI returned no PUK for this line.")
+        raise NotFound(tr("DIGI returned no PUK for this line."))
     output.emit(
         {"line": ln, "puk": value if reveal else mask(value, 2), "revealed": reveal},
         render_puk,

@@ -161,9 +161,12 @@ def note(message: str, style: str = "muted") -> None:
 
 
 @contextlib.contextmanager
-def working(message: str = "Querying DIGI…") -> Iterator[None]:
+def working(message: str | None = None) -> Iterator[None]:
     if STATE.json or STATE.plain or not err_console().is_terminal:
         yield
         return
+    from digi_cli.i18n import tr
+
+    message = message or tr("Querying DIGI…")
     with err_console().status(f"[digi.accent]{message}[/]", spinner="dots12", spinner_style="digi.cyan"):
         yield

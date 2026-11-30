@@ -44,6 +44,7 @@ use with the keyboard or the mouse. If you have no session yet, it opens on the 
 | **Fiber** | Speed, status, router and Wi-Fi |
 | **Notifications** | Mi DIGI notifications |
 | **Account** | Your account details |
+| **Settings** | Language (English or Spanish), default line and contract, shared with the commands |
 
 <table>
   <tr>

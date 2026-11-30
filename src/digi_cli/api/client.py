@@ -28,6 +28,7 @@ from digi_cli.errors import (
     UpstreamError,
     UsageError,
 )
+from digi_cli.i18n import mark, tr
 from digi_cli.redact import redact
 from digi_cli.session import Session
 
@@ -48,14 +49,14 @@ ERROR_CODES: dict[int, tuple[str, type[DigiError]]] = {
 }
 
 MESSAGES = {
-    "INVALIDCONTRACT": "The contract does not exist or is not valid.",
-    "USERNOTFOUND": "DIGI cannot find the user of this session.",
-    "CONTRACTNOTBELONGTOUSER": "That contract does not belong to your account.",
-    "CONTRACTNOTPOSTPAID": "That contract is not postpaid.",
-    "CONTRACTNOTACTIVE": "That contract is not active.",
-    "ISCOMPANYUSER": "Company accounts are not supported by the customer area.",
-    "PREPAIDSIMSUSPENDED": "The prepaid SIM is suspended.",
-    "CAPTCHAEXCEPTION": "DIGI asked for a captcha for this request.",
+    "INVALIDCONTRACT": mark("The contract does not exist or is not valid."),
+    "USERNOTFOUND": mark("DIGI cannot find the user of this session."),
+    "CONTRACTNOTBELONGTOUSER": mark("That contract does not belong to your account."),
+    "CONTRACTNOTPOSTPAID": mark("That contract is not postpaid."),
+    "CONTRACTNOTACTIVE": mark("That contract is not active."),
+    "ISCOMPANYUSER": mark("Company accounts are not supported by the customer area."),
+    "PREPAIDSIMSUSPENDED": mark("The prepaid SIM is suspended."),
+    "CAPTCHAEXCEPTION": mark("DIGI asked for a captcha for this request."),
 }
 
 RETRY_STATUSES = {502, 503, 504}
@@ -143,10 +144,10 @@ class DigiClient:
         method = method.upper()
         if method != "GET":
             # Structural guarantee of 0.1: the CLI is read-only.
-            raise UsageError("digimobil-cli 0.1 is read-only.")
+            raise UsageError(tr("digimobil-cli 0.1 is read-only."))
         url = self.url(path)
         if not config.is_allowed_host(url):
-            raise UsageError(f"Host not allowed: {url}")
+            raise UsageError(tr("Host not allowed: {url}", url=url))
         clean = {k: v for k, v in (params or {}).items() if v is not None}
 
         attempt = 0
@@ -160,15 +161,15 @@ class DigiClient:
                     attempt += 1
                     time.sleep(attempt)
                     continue
-                raise NetworkError("DIGI did not respond in time.", hint="Try again in a moment.") from exc
+                raise NetworkError(tr("DIGI did not respond in time."), hint=tr("Try again in a moment.")) from exc
             except httpx.TransportError as exc:
                 if attempt < self.max_retries and isinstance(exc, httpx.ConnectError):
                     attempt += 1
                     time.sleep(attempt)
                     continue
                 raise NetworkError(
-                    "Could not connect to DIGI.",
-                    hint="Do you have an internet connection?",
+                    tr("Could not connect to DIGI."),
+                    hint=tr("Do you have an internet connection?"),
                     details={"error": str(exc)},
                 ) from exc
 
@@ -196,13 +197,13 @@ class DigiClient:
 
         if status < 300:
             if body is None:
-                raise ApiChanged("DIGI returned a response that is not JSON.", details={"status": status})
+                raise ApiChanged(tr("DIGI returned a response that is not JSON."), details={"status": status})
             return unwrap(body)
 
         code = _error_code(body)
         if code is not None and code in ERROR_CODES:
             name, exc_cls = ERROR_CODES[code]
-            message = MESSAGES.get(name, f"DIGI returned error {name}.")
+            message = tr(MESSAGES[name]) if name in MESSAGES else tr("DIGI returned error {name}.", name=name)
             details: dict[str, Any] = {"code": code, "name": name}
             if exc_cls is Blocked:
                 raise _blocked(resp, message, details)
@@ -210,34 +211,37 @@ class DigiClient:
         if status == 401:
             raise AuthExpired()
         if status in (403, 429):
-            kind = "rate-limited the requests" if status == 429 else "rejected the request (403)"
-            raise _blocked(resp, f"DIGI {kind}.", {"status": status})
+            if status == 429:
+                raise _blocked(resp, tr("DIGI rate-limited the requests."), {"status": status})
+            raise _blocked(resp, tr("DIGI rejected the request (403)."), {"status": status})
         if status == 404:
-            raise NotFound("DIGI cannot find that resource (404).", details={"status": status})
+            raise NotFound(tr("DIGI cannot find that resource (404)."), details={"status": status})
         detail = {"status": status}
         if code is not None:
             detail["code"] = code
-        raise UpstreamError(f"DIGI returned an error ({status}).", details=detail)
+        raise UpstreamError(tr("DIGI returned an error ({status}).", status=status), details=detail)
 
     # -- binary download (PDF) ------------------------------------------------
     def download(self, url: str) -> bytes:
         full = url if url.startswith("http") else urljoin(self.base_url + "/", url.lstrip("/"))
         if not config.is_allowed_host(full):
-            raise UsageError("The PDF URL is not on digimobil.es; it is not downloaded for security.")
+            raise UsageError(tr("The PDF URL is not on digimobil.es; it is not downloaded for security."))
         self._pace()
         try:
             resp = self._http.get(full, headers={"Accept": "application/pdf"})
         except httpx.HTTPError as exc:
-            raise NetworkError("Could not download the PDF.", details={"error": str(exc)}) from exc
+            raise NetworkError(tr("Could not download the PDF."), details={"error": str(exc)}) from exc
         if resp.status_code == 401:
             raise AuthExpired(
-                "DIGI did not accept the session when downloading the PDF.",
-                hint="Import the full Cookie header (option B of `digi auth login`).",
+                tr("DIGI did not accept the session when downloading the PDF."),
+                hint=tr("Import the full Cookie header (option B of `digi auth login`)."),
             )
         if resp.status_code >= 300:
             self._handle(resp)
         if not resp.content.startswith(b"%PDF"):
-            raise ApiChanged("The download is not a PDF.", details={"content_type": resp.headers.get("content-type")})
+            raise ApiChanged(
+                tr("The download is not a PDF."), details={"content_type": resp.headers.get("content-type")}
+            )
         return resp.content
 
     # -- endpoints -------------------------------------------------------------
@@ -317,7 +321,7 @@ def _blocked(resp: httpx.Response, message: str, details: dict[str, Any]) -> Blo
     retry = _retry_after(resp)
     if retry is not None:
         details["retry_after_s"] = retry
-        message = f"{message.removesuffix('.')} and asked to wait {fmt_wait(retry)}."
+        message = tr("{message} and asked to wait {wait}.", message=message.removesuffix("."), wait=fmt_wait(retry))
     return Blocked(message, details=details)
 
 

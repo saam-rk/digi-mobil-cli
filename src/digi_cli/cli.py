@@ -4,12 +4,30 @@ from __future__ import annotations
 
 import contextlib
 import sys
+from typing import Any
 
 import typer
+from typer.core import TyperGroup
 
-from digi_cli import __version__, output
+from digi_cli import __version__, i18n, output
 from digi_cli.commands import account, auth, home, invoices, lines_extra, misc, usage
+from digi_cli.i18n import tr
 from digi_cli.theme import PALETTE
+
+# Typer's own texts, in English; LocalizedGroup puts them in the chosen language before each run.
+TYPER_TEXTS = {
+    "OPTIONS_PANEL_TITLE": "Options",
+    "COMMANDS_PANEL_TITLE": "Commands",
+    "ARGUMENTS_PANEL_TITLE": "Arguments",
+    "ERRORS_PANEL_TITLE": "Error",
+    "ABORTED_TEXT": "Aborted.",
+    "DEFAULT_STRING": "[default: {}]",
+    "REQUIRED_LONG_STRING": "[required]",
+    "ENVVAR_STRING": "[env var: {}]",
+    "DEPRECATED_STRING": "(deprecated) ",
+    "RICH_HELP": "Try [blue]'{command_path} {help_option}'[/] for help.",
+}
+HELP_OPTION_TEXT = "Show this message and exit."
 
 # DIGI colors in the Typer/Click help as well.
 try:
@@ -28,11 +46,6 @@ try:
     _ru.STYLE_ERRORS_PANEL_BORDER = PALETTE["red"]
     _ru.STYLE_REQUIRED_SHORT = PALETTE["red"]
     _ru.STYLE_REQUIRED_LONG = PALETTE["red"]
-    _ru.OPTIONS_PANEL_TITLE = "Options"
-    _ru.COMMANDS_PANEL_TITLE = "Commands"
-    _ru.ARGUMENTS_PANEL_TITLE = "Arguments"
-    _ru.ERRORS_PANEL_TITLE = "Error"
-    _ru.ABORTED_TEXT = "Aborted."
 except Exception:  # pragma: no cover - depends on the Typer version
     pass
 
@@ -51,6 +64,76 @@ try:
 except Exception:  # pragma: no cover
     pass
 
+# Click builds the -h/--help option on demand, with its help text in English: translate it as it is built.
+try:
+    from typer._click.core import Command as _ClickCommand
+
+    _orig_get_help_option = _ClickCommand.get_help_option
+
+    def _get_help_option(self, ctx):  # type: ignore[no-untyped-def]
+        opt = _orig_get_help_option(self, ctx)
+        if opt is not None:
+            opt.help = i18n.translate(HELP_OPTION_TEXT, i18n.language())
+        return opt
+
+    _ClickCommand.get_help_option = _get_help_option  # type: ignore[method-assign]
+
+    _orig_get_usage = _ClickCommand.get_usage
+
+    def _get_usage(self, ctx):  # type: ignore[no-untyped-def]
+        text = _orig_get_usage(self, ctx)
+        prefix = i18n.translate("Usage: ", i18n.language())
+        return prefix + text.removeprefix("Usage: ") if text.startswith("Usage: ") else text
+
+    _ClickCommand.get_usage = _get_usage  # type: ignore[method-assign]
+
+    from typer.rich_utils import OptionHighlighter as _OptionHighlighter
+
+    # Typer colors the word "Usage:"; color the translated word too.
+    _OptionHighlighter.highlights = [*_OptionHighlighter.highlights, r"(?P<usage>Uso: )"]
+except Exception:  # pragma: no cover
+    pass
+
+
+def _localize_typer(lang: str) -> None:
+    try:
+        from typer import rich_utils as ru
+    except Exception:  # pragma: no cover - depends on the Typer version
+        return
+    for name, text in TYPER_TEXTS.items():
+        if hasattr(ru, name):
+            setattr(ru, name, i18n.translate(text, lang))
+
+
+def _localize_command(cmd: Any, lang: str) -> None:
+    """Translate, in place, the help of a command, its options and its subcommands (built anew for every run)."""
+
+    def t(text: Any) -> Any:
+        return i18n.translate(text, lang) if isinstance(text, str) else text
+
+    cmd.help = t(cmd.help)
+    cmd.short_help = t(cmd.short_help)
+    if getattr(cmd, "rich_help_panel", None):
+        cmd.rich_help_panel = t(cmd.rich_help_panel)
+    for param in cmd.params:
+        if getattr(param, "help", None):
+            param.help = t(param.help)
+        if getattr(param, "rich_help_panel", None):
+            param.rich_help_panel = t(param.rich_help_panel)
+    for sub in getattr(cmd, "commands", {}).values():
+        _localize_command(sub, lang)
+
+
+class LocalizedGroup(TyperGroup):
+    """The root ``digi`` group: reads the language and translates the whole help before every run."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        lang = i18n.set_language(None)  # read again: `digi config set language` may have changed it
+        _localize_typer(lang)
+        _localize_command(self, lang)
+        return super().main(*args, **kwargs)
+
+
 HELP = (
     "[bold]digi[/] · your [bold #369BFF]Mi DIGI[/] in the terminal: usage, invoices, lines and top-ups.\n\n"
     "Run [bold]digi[/] alone for the interactive app. Every section is also one of the commands below.\n"
@@ -60,6 +143,7 @@ HELP = (
 
 app = typer.Typer(
     name="digi",
+    cls=LocalizedGroup,
     help=HELP,
     rich_markup_mode="rich",
     add_completion=True,
@@ -86,7 +170,9 @@ def tui() -> None:
     from digi_cli.errors import UsageError
 
     if not _is_interactive():
-        output.fail(UsageError("The interactive app needs a terminal.", hint="For scripts use the commands: digi -h"))
+        output.fail(
+            UsageError(tr("The interactive app needs a terminal."), hint=tr("For scripts use the commands: digi -h"))
+        )
         raise typer.Exit(UsageError.exit_code)
     from digi_cli import tui as _tui
 
@@ -124,9 +210,12 @@ def root(
             return
         render_banner(output.console())
         output.console().print(
-            "  [muted]App:[/] [digi.accent]digi tui[/]"
-            "   [muted]Commands:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
-            "   [muted]Help:[/] [digi.accent]digi -h[/]\n"
+            tr(
+                "  [muted]App:[/] [digi.accent]digi tui[/]"
+                "   [muted]Commands:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
+                "   [muted]Help:[/] [digi.accent]digi -h[/]"
+            )
+            + "\n"
         )
 
 
