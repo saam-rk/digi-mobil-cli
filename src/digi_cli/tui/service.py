@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeVar
@@ -138,7 +138,9 @@ class DigiService:
                         retry = exc.details.get("retry_after_s")
                         if isinstance(retry, (int, float)) and retry > 0:
                             self._retry_deadline = _monotonic() + retry
-                            self._retry_at = datetime.now() + timedelta(seconds=retry)
+                            # The display date is optional; an overflow must not replace the block error.
+                            with suppress(OverflowError):
+                                self._retry_at = datetime.now() + timedelta(seconds=retry)
                 raise
 
     def _unblock(self) -> None:
@@ -147,12 +149,15 @@ class DigiService:
         self._retry_deadline = None
         self._retry_at = None
 
-    def clear_cache(self) -> None:
-        """Forget every answer. Never blocks: safe on the UI thread."""
+    def clear_cache(self) -> bool:
+        """Forget every answer unless a Retry-After is still in effect. Safe on the UI thread."""
         with self._state:
+            if self._retry_deadline is not None and self._retry_deadline > _monotonic():
+                return False
             self._cache.clear()
             self._generation += 1
             self._unblock()
+            return True
 
     def reset(self) -> None:
         """Forget the client and every answer (login, logout, expired session). Never blocks."""

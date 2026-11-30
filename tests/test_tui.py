@@ -318,6 +318,18 @@ def test_r_waits_for_the_retry_after_digi_asked_for(fake, logged_in, monkeypatch
     run_app(scenario)
 
 
+def test_r_honors_a_wait_too_large_to_display_as_a_date(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(429, headers={"retry-after": "999999999999"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "blocked" in body(app, "home")
+        before = len(fake.calls)
+        await press(app, pilot, "r")
+        assert app.service.retry_wait() > 0 and len(fake.calls) == before
+
+    run_app(scenario)
+
+
 def test_default_line_must_match_section_kind(fake, logged_in) -> None:
     config.save_settings({"default_line": "9001"})
     service = DigiService()

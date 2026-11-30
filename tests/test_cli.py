@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from typer.testing import CliRunner
 
 from conftest import load, midigi_cookie
@@ -436,8 +437,9 @@ def test_download_into_an_existing_file_is_a_usage_error(fake, logged_in, tmp_pa
     assert fake.calls == []
 
 
-def test_an_invalid_digi_width_is_ignored(fake, logged_in, monkeypatch) -> None:
-    monkeypatch.setenv("DIGI_WIDTH", "abc")
+@pytest.mark.parametrize("width", ["abc", "²", "9" * 5000])
+def test_an_invalid_digi_width_is_ignored(fake, logged_in, monkeypatch, width) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", width)
     assert run("--pretty", "usage").exit_code == 0
     r = run("--pretty", "--plain", "usage", "does-not-exist")
     assert r.exit_code == 4 and "No line" in r.stderr
@@ -477,7 +479,8 @@ def test_a_bug_gives_a_json_error_without_its_text(fake, logged_in, monkeypatch)
     err = json.loads(r.stderr)["error"]
     assert err["code"] == "error" and "ValueError" in err["message"]
     assert "612345678" not in r.stderr and "Traceback" not in r.stderr
-    assert "Traceback" in run("--json", "--verbose", "lines").stderr
+    verbose_err = run("--json", "--verbose", "lines").stderr
+    assert "Traceback" in verbose_err and "612345678" not in verbose_err
 
 
 def test_commands_that_exit_on_purpose_keep_their_exit_code(fake) -> None:
@@ -598,11 +601,21 @@ def test_auth_status_check_reports_a_rejected_session_on_stdout(fake) -> None:
 
 def test_auth_status_check_that_cannot_ask_digi_fails_with_that_error(fake, logged_in) -> None:
     # An outage or a block says nothing about the session: no verdict on stdout, the error's own exit code.
-    for status, code, exit_code in ((500, "upstream", 5), (403, "blocked", 8)):
+    for status, code, exit_code in ((503, "upstream", 5), (403, "blocked", 8)):
+        before = len(fake.calls)
         fake.overrides["/v2/getUserInfo"] = lambda req, status=status: httpx.Response(status, json={})
         r = run("--json", "auth", "status", "--check")
         assert r.exit_code == exit_code and not r.stdout
         assert json.loads(r.stderr)["error"]["code"] == code
+        assert fake.paths()[before:] == ["/v2/getUserInfo"]
+
+
+@pytest.mark.parametrize("body", [[], {}, {"_error": {"message": "unexpected"}}])
+def test_auth_status_check_does_not_verify_an_unexpected_reply(fake, logged_in, body) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda req: httpx.Response(200, json=body)
+    r = run("--json", "auth", "status", "--check")
+    assert r.exit_code == 7 and not r.stdout
+    assert json.loads(r.stderr)["error"]["code"] == "api_changed"
 
 
 def test_auth_status_check_asks_nothing_without_a_live_session(fake, monkeypatch) -> None:

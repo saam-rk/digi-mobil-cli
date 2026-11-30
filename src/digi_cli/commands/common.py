@@ -66,7 +66,10 @@ def _os_error(exc: OSError) -> DigiError:
 
 def _unexpected(exc: Exception) -> DigiError:
     if output.STATE.verbose:
-        traceback.print_exc(file=sys.stderr)
+        print("Traceback (most recent call last; message and source omitted):", file=sys.stderr)
+        for frame, line in traceback.walk_tb(exc.__traceback__):
+            code = frame.f_code
+            print(f'  File "{code.co_filename}", line {line}, in {code.co_name}', file=sys.stderr)
     # The exception text is not shown: it could carry pieces of a DIGI response.
     return DigiError(
         f"Unexpected error ({type(exc).__name__}).",

@@ -193,12 +193,12 @@ class DigiApp(App[None]):
             # Holding r must not queue a pile of requests against the account.
             self.notify("Still loading…", timeout=1.5)
             return
-        at = self.service.retry_at()
-        if at is not None and self.service.retry_wait() > 0:
+        if not self.service.clear_cache():
             # DIGI said how long to wait (Retry-After): asking earlier would only prolong the block.
-            self.notify(f"DIGI asked to wait: try again at {at:%H:%M}.", severity="warning", timeout=4)
+            at = self.service.retry_at()
+            message = f"DIGI asked to wait: try again at {at:%H:%M}." if at else "DIGI asked to wait before retrying."
+            self.notify(message, severity="warning", timeout=4)
             return
-        self.service.clear_cache()
         for section in self.sections.values():
             section.stale = True
         current.reload()
