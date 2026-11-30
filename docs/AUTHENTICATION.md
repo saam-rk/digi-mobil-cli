@@ -147,10 +147,10 @@ Observed on a real account (2026-11-30). The saved cookies were read offline, wi
 | `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), probably `httpOnly` | 15 minutes from sign-in |
 | `midigi_device` | JWT that seems to identify the device used to sign in (claims `uuid`, `code`, `iat`, `exp`) | 60 days |
 
-The website keeps working after `midigi_bearer` is gone: past 15 minutes its requests carry only `midigi`,
-`midigi_device` and `Authorization`. Sessions saved by the CLI, though, have been rejected 15–30 minutes after sign-in,
-also without `midigi_bearer`. The reason is not known yet: a session left idle, or a newer sign-in elsewhere
-(`ROADMAP.md`, 0.2, lists the tests that would tell).
+**A session ends after about 15 minutes without use.** Using it extends it on DIGI's side: the website keeps working
+past 15 minutes while you use it, with the same `midigi`, `midigi_device` and `Authorization` it started with
+(`midigi_bearer` is gone by then), but an idle tab is signed out on the next reload. A new sign-in does not end an
+older session. Probably the CLI's requests extend it too, but that has not been checked.
 
 Known limits:
 
@@ -160,7 +160,8 @@ Known limits:
   signs out.
 - The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
 
-Until this is settled, run what you need soon after signing in. `digi watch usage` is on hold for the same reason.
+So run what you need soon after signing in, or within 15 minutes of your last command. `digi watch usage` is on
+hold for the same reason (`ROADMAP.md`, 0.2).
 
 ## On a server or over SSH (no desktop)
 
