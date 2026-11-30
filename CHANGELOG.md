@@ -2,6 +2,13 @@
 
 ## Unreleased (experiment)
 
+- Ready to be public. CI on GitHub Actions (ruff, and the tests on Linux with Python 3.10 and 3.13, Windows and
+  macOS). A personal-data check (`.githooks/pii_check.py`) as pre-commit and commit-msg hooks, and over the whole
+  tree in CI. The README installs with `uv tool install git+https://github.com/saam-rk/digi-mobil-cli`, says up
+  front that sessions last 15 minutes and that postpaid accounts are not checked yet, and has CI, license and
+  Python badges. `pyproject.toml` gains the project URLs and `Development Status :: 3 - Alpha`. The help of
+  `digi invoices` and the app's Invoices section say invoices are not checked with a real postpaid account.
+
 - Spanish. The CLI and the app speak English (the default) or Spanish: `digi config set language es`, the new
   **Settings** section of the app (key `0`; also language, default line and default contract, saved for the
   commands too), `ctrl+l` on the app's sign-in screen, or `DIGI_LANG=es` for one run (it wins over the setting).
