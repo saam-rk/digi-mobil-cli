@@ -24,7 +24,7 @@ flowchart LR
 | Model | `models.py` | Turns raw responses into stable `dataclasses` (`Line`, `Usage`, `Invoice`…), tolerant to missing fields | Render |
 | Output | `output.py` | Decides the mode (JSON with `--json` or when stdout is not a TTY) and writes errors as JSON on stderr | — |
 | UI | `ui.py`, `theme.py` | DIGI palette, banner, panels, tables, gradient usage gauges | Data |
-| Session | `session.py` | Imports, validates, saves and loads the session; reads the expiry offline only if the token is a JWT | Network |
+| Session | `session.py` | Imports, validates, saves and loads the session; reads the expiry offline from a JWT token or the `midigi_bearer` cookie | Network |
 | Sign-in | `login.py` | Shared by `digi auth login` and the app: waits for the sign-in window's session, verifies it with an injected `verify` function, explains a rejected paste; cancellation, timeout and verification limits | Save the session (the caller does, only after success) |
 | Sign-in window | `browser.py` | Finds a Chromium-based browser, starts it with a temporary profile on the Mi DIGI login page, reads cookies through browser-level DevTools calls (`Target.getTargets`, `Storage.getCookies`, `Browser.close`) over a minimal loopback WebSocket, deletes the profile | Touch the page: no navigation, scripts, input or form filling |
 | Errors | `errors.py` | Exception hierarchy with an exit code and a hint | — |

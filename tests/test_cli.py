@@ -663,19 +663,122 @@ def test_an_opaque_token_is_reported_as_saved_and_unchecked(fake, monkeypatch) -
     checks = js(run("--json", "doctor"))
     row = next(c for c in checks if c["name"] == "Session")
     assert row["status"] == "ok" and "expiry unknown" in row["detail"] and "None" not in row["detail"]
+    data = js(run("--json", "auth", "status"))  # no `midigi_bearer`: the expiry stays unknown, as before
+    assert data["logged_in"] is True and data["expires_at"] is None and data["expires_in_minutes"] is None
     r = run("--pretty", "--plain", "auth", "status")
     assert r.exit_code == 0
     assert "saved session · not checked with DIGI" in r.stdout and "active" not in r.stdout
     assert "unknown (DIGI's token does not say)" in r.stdout and "digi auth status --check" in r.stdout
 
 
-def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) -> None:
+def test_doctor_warns_only_when_the_session_is_about_to_end(fake, monkeypatch) -> None:
     from conftest import UUID, make_jwt
 
-    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
     monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
-    assert row["status"] == "warn" and "expires in 0.0 days" in row["detail"]
+    assert row["status"] == "ok" and row["detail"] == "expires in 1 hour (env)"
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=180))
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "warn" and row["detail"] == "expires in 3 min (env)"
+
+
+def test_doctor_compares_the_unrounded_time_to_its_warning_threshold(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+    from digi_cli.session import Session
+
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=600))
+    monkeypatch.setattr(Session, "seconds_left", lambda self: 302)
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "ok"
+    monkeypatch.setattr(Session, "seconds_left", lambda self: 300)
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "warn"
+
+
+def test_a_long_lived_jwt_uses_the_same_expiry_bar_scale_on_either_side_of_one_day(fake, monkeypatch) -> None:
+    from conftest import UUID, make_jwt
+
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    for seconds in (86340, 86460):
+        monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=seconds))
+        r = run("--pretty", "--plain", "auth", "status")
+        assert r.exit_code == 0 and " " + "#" + "-" * 19 in r.stdout
+
+
+# -- the session ends with its 15-minute `midigi_bearer` cookie (DIGI's token is opaque) ----------------------
+
+OPAQUE = "0db9" + "a" * 36
+
+
+def bearer_cookies(exp_in: float) -> str:
+    from conftest import make_jwt
+
+    return f"midigi={midigi_cookie(OPAQUE)}; sid=abc; midigi_bearer={make_jwt(exp_in=exp_in)}"
+
+
+def save_bearer_session(exp_in: float) -> None:
+    """Save it as an older version did: opaque token and `expires_at: null`, so the expiry comes from the cookie."""
+    from conftest import UUID
+    from digi_cli import session
+
+    sess = session.Session(uuid=UUID, token=OPAQUE, cookies=session.parse_cookie_header(bearer_cookies(exp_in)))
+    session.save(sess)
+
+
+def test_auth_status_shows_the_minutes_left_from_midigi_bearer(fake, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "200")
+    save_bearer_session(exp_in=600)
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 0
+    data = js(r)
+    assert data["logged_in"] is True and data["expires_at"] is not None
+    assert 9.8 < data["expires_in_minutes"] <= 10 and data["expires_in_days"] == 0.0
+    r = run("--pretty", "--plain", "auth", "status")
+    assert r.exit_code == 0 and "10 min" in r.stdout and "days" not in r.stdout
+    assert "#" * 13 + "-" * 7 in r.stdout  # the bar measures the 15 minutes of a session, not 24 days
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "ok" and row["detail"] == "expires in 10 min (file)"  # a fresh 15-minute session is normal
+
+
+def test_an_expired_midigi_bearer_fails_offline_with_exit_3(fake) -> None:
+    save_bearer_session(exp_in=-60)
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 3
+    data = js(r)
+    assert data["logged_in"] is False and data["expires_in_minutes"] < 0 and "verified" not in data
+
+    r = run("--json", "auth", "status", "--check")  # known to be expired: DIGI is not asked
+    assert r.exit_code == 3 and js(r)["logged_in"] is False and "verified" not in js(r)
+
+    r = run("--json", "usage")
+    assert r.exit_code == 3 and json.loads(r.stderr)["error"]["code"] == "auth_expired"
+
+    r = run("--json", "doctor")
+    row = next(c for c in js(r) if c["name"] == "Session")
+    assert r.exit_code == 1 and row["status"] == "fail"
+    r = run("--json", "auth", "logout")
+    assert r.exit_code == 0 and js(r)["removed"] is True
+    assert fake.calls == []
+
+
+def test_an_env_session_reads_its_expiry_from_digi_cookie(fake, monkeypatch) -> None:
+    from conftest import UUID
+
+    monkeypatch.setenv("DIGI_TOKEN", OPAQUE)
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_COOKIE", bearer_cookies(900))
+    data = js(run("--json", "auth", "status"))
+    assert data["source"] == "env" and data["logged_in"] is True and 14.8 < data["expires_in_minutes"] <= 15
+
+    monkeypatch.setenv("DIGI_COOKIE", bearer_cookies(-1))
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 3 and js(r)["logged_in"] is False
+    r = run("--json", "lines")
+    assert r.exit_code == 3 and json.loads(r.stderr)["error"]["code"] == "auth_expired"
+    assert fake.calls == []
 
 
 # -- auth status --check: one request, and only a rejection is a verdict about the session --------------------

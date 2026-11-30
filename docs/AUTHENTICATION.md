@@ -119,8 +119,9 @@ It waits for you to paste the session.
 
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
-> The CLI cannot read an expiry from that value. Another cookie, `midigi_bearer`, has a 15-minute lifetime in the
-> observed session (see *How long the session lasts*). A `401` tells you to sign in again.
+> The expiry is read instead from the `midigi_bearer` cookie, a JWT whose `exp` ends the session 15 minutes after
+> sign-in (see *How long the session lasts*). If you import only the opaque token or its `midigi` cookie, the
+> expiry is unknown: the first `401` will tell you to sign in again.
 
 Other ways:
 
@@ -154,13 +155,13 @@ that was not identified. An idle tab was signed out. A new sign-in did not end a
 
 Known limits:
 
-- `digi auth status` reads the expiry only from the `token` (opaque, no `exp`), so it keeps saying `logged_in: true`
-  with `expires_at: null` after the session has ended. `digi auth status --check` asks DIGI and tells the truth.
+- `digi auth status` reads the expiry from `midigi_bearer` offline and says when the session ends (`expires_at`,
+  `expires_in_minutes`). After that, commands that need the session fail with `auth_expired` without asking DIGI.
 - Mi DIGI's main JavaScript bundle has no refresh token, renewal call or inactivity timer: on a 401 the website
   signs out.
 - The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
 
-So run what you need within 15 minutes of signing in. `digi watch usage` is on hold for the same reason
+So run what you need within 15 minutes of signing in. That is also why `digi watch usage` was dropped
 (`ROADMAP.md`, 0.2).
 
 ## On a server or over SSH (no desktop)
@@ -203,9 +204,9 @@ not push further.
 {
   "uuid": "…",
   "token": "0db9…",         // opaque token (40 hexadecimal characters in the observed account)
-  "cookies": {"midigi": "…", "other": "…"},
+  "cookies": {"midigi": "…", "midigi_bearer": "…", "other": "…"},
   "imported_at": "2026-11-28T17:00:00Z",
-  "expires_at": null        // only filled in if the token is a JWT (taken from its exp field)
+  "expires_at": "2026-11-28T17:15:00+00:00"  // exp of the token if it is a JWT, else of midigi_bearer; null if neither
 }
 ```
 
@@ -224,9 +225,15 @@ not push further.
 ## Status and logout
 
 ```bash
-digi auth status     # offline: masked uuid and token (expiry only if the token is a JWT)
+digi auth status     # offline: masked uuid and token, and when the session expires
 digi auth status --check   # also asks DIGI whether it still accepts the session (one request)
 digi auth logout     # deletes session.json
 ```
+
+`auth status` reads the expiry from the `midigi_bearer` cookie (or from the token, if it is a JWT) and shows it in
+minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3), and account
+commands such as `usage` fail with `auth_expired` (exit 3) without contacting DIGI. `--check` skips the request,
+`doctor` reports a failed Session check (exit 1), and `auth logout` still works. If neither source gives an expiry,
+only a request to DIGI (for example, `--check`) can tell whether it still accepts the session.
 
 `logout` **only deletes the local session**. To invalidate the token on the server, sign out from the website.

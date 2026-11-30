@@ -374,6 +374,23 @@ def test_the_sidebar_says_the_session_is_saved_not_active(fake, logged_in) -> No
     run_app(scenario)
 
 
+def test_the_sidebar_shows_the_clock_time_a_short_session_ends(fake, monkeypatch) -> None:
+    # The sidebar is not redrawn every minute: a clock time stays true, "in 14 min" would not.
+    opaque = "0db9" + "a" * 36
+    monkeypatch.setenv("DIGI_TOKEN", opaque)
+    monkeypatch.setenv("DIGI_UUID", "11111111-2222-3333-4444-555555555555")
+    monkeypatch.setenv("DIGI_COOKIE", f"midigi={midigi_cookie(opaque)}; midigi_bearer={make_jwt(exp_in=900)}")
+    sess = session.load()
+    assert sess is not None and sess.expires is not None
+    expected = f"expires at {sess.expires.astimezone():%H:%M}"
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        who = plain(app.query_one("#who", Static).content)
+        assert expected in who and "days" not in who
+
+    run_app(scenario)
+
+
 def test_account_calls_the_session_active_only_when_digi_answered(fake, logged_in) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         await press(app, pilot, "9")

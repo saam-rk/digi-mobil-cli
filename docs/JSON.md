@@ -314,9 +314,12 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 ### `digi auth status` → object
 
 Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
+The expiry comes from the session's `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in),
+or from the token when it is a JWT.
 A successful offline check does not prove DIGI will accept the token or cookies.
 
-`--check` makes one request to DIGI when there is a session that has not expired. If DIGI rejects it, the
+`--check` makes one request to DIGI when there is a session that has not expired. A session known to have expired
+is not sent: DIGI rejects it and using a session does not extend it. If DIGI rejects the session, the
 answer stays on stdout (`logged_in: false`, `verified: false`, exit 3). If DIGI cannot be asked (network, block,
 outage), stdout is empty and stderr carries that error with its own exit code: it says nothing about the session.
 
@@ -329,8 +332,9 @@ outage), stdout is empty and stderr carries that error with its own exit code: i
 | `token` | string \| null | Masked token |
 | `cookies` | [string] | Names of the imported cookies (not their values) |
 | `imported_at` | string \| null | When the session was imported |
-| `expires_at` | string \| null | Expiry, only known when the token is a JWT |
-| `expires_in_days` | number \| null | Days until `expires_at` |
+| `expires_at` | string \| null | Expiry: the `exp` of the token if it is a JWT, otherwise of the `midigi_bearer` cookie. `null` when neither says |
+| `expires_in_days` | number \| null | Days until `expires_at`, one decimal (`0.0` for a 15-minute session) |
+| `expires_in_minutes` | number \| null | Minutes until `expires_at`, one decimal. Can round to zero just before or after expiry; use `logged_in` for status |
 
 Without a session it prints only `{"logged_in": false}`, with or without `--check`.
 

@@ -112,3 +112,66 @@ def test_delete() -> None:
     assert session.delete() is True
     assert session.delete() is False
     assert not config.session_path().exists()
+
+
+# -- DIGI's token is opaque: the session ends when the 15-minute `midigi_bearer` JWT does --------------------
+
+OPAQUE = "0db9" + "a" * 36
+
+
+def cookie_header(bearer: str | None, device: str | None = None) -> str:
+    parts = [f"midigi={midigi_cookie(OPAQUE)}", "sid=abc"]
+    if bearer is not None:
+        parts.append(f"midigi_bearer={bearer}")
+    if device is not None:
+        parts.append(f"midigi_device={device}")
+    return "; ".join(parts)
+
+
+def test_the_expiry_comes_from_midigi_bearer_not_midigi_device() -> None:
+    s = session.parse_import(cookie_header(make_jwt(exp_in=900), device=make_jwt(exp_in=86400 * 60)))
+    assert s.expires_at is not None and not s.is_expired
+    left = s.seconds_left()
+    assert left is not None and 890 < left <= 900
+    info = s.public_dict()
+    assert 14.8 < info["expires_in_minutes"] <= 15 and info["expires_in_days"] == 0.0
+
+
+def test_a_jwt_token_still_wins_over_midigi_bearer() -> None:
+    tok = make_jwt(exp_in=86400 * 20)
+    s = session.parse_import(f"midigi={midigi_cookie(tok)}; midigi_bearer={make_jwt(exp_in=900)}")
+    assert s.public_dict()["expires_in_days"] == 20.0
+
+
+def test_pasting_a_session_whose_midigi_bearer_expired_is_rejected() -> None:
+    with pytest.raises(AuthExpired):
+        session.parse_import(cookie_header(make_jwt(exp_in=-60)))
+
+
+@pytest.mark.parametrize("bearer", [None, "not-a-jwt", "opaque.value.here"])
+def test_without_a_readable_midigi_bearer_the_expiry_stays_unknown(bearer: str | None) -> None:
+    s = session.parse_import(cookie_header(bearer))
+    assert s.expires_at is None and s.expires is None and not s.is_expired
+    assert s.public_dict()["expires_in_minutes"] is None
+
+
+def test_a_session_saved_before_this_reads_its_expiry_from_midigi_bearer() -> None:
+    # Files saved by older versions have `expires_at: null` and an opaque token.
+    session.save(session.Session(uuid=UUID, token=OPAQUE, cookies={"midigi_bearer": make_jwt(exp_in=-60)}))
+    assert json.loads(config.session_path().read_text(encoding="utf-8"))["expires_at"] is None
+    with pytest.raises(AuthExpired):
+        session.load(required=True)
+    loaded = session.load(required=False)
+    assert loaded is not None and loaded.is_expired and loaded.public_dict()["logged_in"] is False
+
+
+def test_an_env_session_reads_its_expiry_from_digi_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DIGI_TOKEN", OPAQUE)
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_COOKIE", cookie_header(make_jwt(exp_in=900)))
+    s = session.load()
+    assert s is not None and s.source == "env" and s.expires_at is not None and not s.is_expired
+
+    monkeypatch.setenv("DIGI_COOKIE", cookie_header(make_jwt(exp_in=-60)))
+    with pytest.raises(AuthExpired):
+        session.load()

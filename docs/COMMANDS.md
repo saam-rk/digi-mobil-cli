@@ -37,7 +37,7 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 | `digi auth login [--timeout S]` | After asking for consent, opens Mi DIGI in a separate browser window with a temporary profile; you sign in there and the verified session is saved. Falls back to pasting when there is no supported browser or you say no |
 | `digi auth login --paste \| --no-browser [--uuid U] [--no-verify]` | Manual import: shows the DevTools guide (opening your usual browser unless `--no-browser`) and asks for the session with hidden input. Also what happens when standard input is not a terminal, or on Linux without a graphical display (`DISPLAY` / `WAYLAND_DISPLAY`) |
 | `digi auth import [--stdin \| --cookie TXT] [--uuid U] [--no-verify]` | Imports the full Cookie header (recommended), the `midigi` cookie or a token with `--uuid` |
-| `digi auth status` | Source and masked token, offline; expiry only if the token is a JWT. `--check` also asks DIGI whether it accepts the session (one request). Exits with 3 if it is not valid |
+| `digi auth status` | Source and masked token, offline; expiry from the `midigi_bearer` cookie (or a JWT token). `--check` also asks DIGI whether it accepts the session (one request). Exits with 3 if it is not valid |
 | `digi auth logout` | Deletes the local session |
 
 ## Account and lines

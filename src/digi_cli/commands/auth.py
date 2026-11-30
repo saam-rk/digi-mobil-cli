@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import sys
 import threading
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -15,7 +16,7 @@ from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
 from digi_cli.commands.common import guard
 from digi_cli.errors import ApiChanged, AuthExpired, NotAuthenticated, UsageError
-from digi_cli.ui import card, render_auth_status
+from digi_cli.ui import card, fmt_time_left, render_auth_status
 
 app = typer.Typer(help="Mi DIGI session: browser sign-in, import, status and logout.", no_args_is_help=True)
 
@@ -76,9 +77,9 @@ def _save_and_report(sess: session.Session, name: str | None, *, verified: bool,
     msg.append("✓ Session imported", style="ok")
     if name:
         msg.append(f" · hello, {name}", style="bold")
-    days = data.get("expires_in_days")
-    if days is not None:
-        msg.append(f"\nExpires in {days} days", style="muted")
+    minutes = data.get("expires_in_minutes")
+    if minutes is not None:
+        msg.append(f"\nExpires in {fmt_time_left(minutes)}", style="muted")
     msg.append("\n\nTry:  ", style="muted")
     msg.append("digi home", style="digi.accent")
     output.console().print(card(msg, "Mi DIGI"))
@@ -204,7 +205,7 @@ def import_(
 def status(
     check: bool = typer.Option(False, "--check", help="Also ask DIGI whether it accepts the session (one request)."),
 ) -> None:
-    """Session status, offline unless --check (expiry only known if the token is a JWT). Exits with 3 if not valid.
+    """Session status, offline unless --check (expiry read from the saved session). Exits with 3 if not valid.
 
     With --check, a session DIGI rejects is reported like an expired one; if DIGI cannot be asked (network,
     block, outage) it fails with that error instead.
@@ -215,7 +216,7 @@ def status(
         output.emit(data, render_auth_status)
         raise typer.Exit(NotAuthenticated.exit_code)
     data = sess.public_dict()
-    if check and data["logged_in"]:  # one known to have expired is not worth a request
+    if check and data["logged_in"]:  # DIGI rejects an expired session and use does not extend it: no request
         try:
             with output.working("Checking the session with DIGI…"):
                 with DigiClient(sess, transport=common.TRANSPORT_FACTORY(), max_retries=0) as c:
@@ -226,7 +227,7 @@ def status(
             data |= {"logged_in": False, "verified": False}
         else:
             data["verified"] = True
-    output.emit(data, render_auth_status)
+    output.emit(data, partial(render_auth_status, expires_with_bearer=sess.expires_with_bearer))
     if not data["logged_in"]:
         raise typer.Exit(3)
 

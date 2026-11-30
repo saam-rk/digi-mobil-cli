@@ -73,7 +73,8 @@ The new REST endpoints (`/postpaid-mobiles/{id}`…) return the object directly 
   opaque token itself has no `exp` claim.
 - Observed on 2026-11-30: besides `midigi`, the session had `midigi_bearer` (a 15-minute JWT) and `midigi_device`
   (a 60-day JWT). The CLI's request succeeded at minute 10 and was rejected at minute 20 (see
-  *How long the session lasts* in `AUTHENTICATION.md`).
+  *How long the session lasts* in `AUTHENTICATION.md`). The CLI takes the session's expiry from the `exp` of
+  `midigi_bearer`.
 - The `midigi` cookie alone is not enough: the other cookies of the domain must be sent too (see `AUTHENTICATION.md`).
 - `uuid` identifies the user and many endpoints require it as a parameter.
 

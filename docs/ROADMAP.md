@@ -9,8 +9,9 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 
 - Adjust the normalizers with anonymized real responses (risk T8).
 - ~~Usage breakdown (`DATA`/`CALLS`/`SMS`, `NATIONAL`/`ROAMING`).~~ Done: `allowances` in `digi usage`.
-- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). **On hold: the observed
-  session was rejected after 15 minutes even after a successful CLI request** (see below).
+- ~~`digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min).~~ Dropped: a session
+  lasts 15 minutes from sign-in and using it does not extend it, so a watch cannot outlive it (see below). For a
+  one-off check in a script: `digi usage -j | jq '.remaining_gb < 5'` (`COMMANDS.md`, *Examples*).
 - ~~`--format csv` output for invoices.~~ Done: `digi invoices list --format csv` (not yet checked with a real
   postpaid account).
 
@@ -45,15 +46,17 @@ Finding out what the website does would take a full capture of its traffic aroun
 `Set-Cookie`, and whether the token inside `midigi` changes). If it turns out to use a call protected by the anti-bot
 headers, the CLI could not use it anyway (`RISKS.md`, T2).
 
-**Options for `watch`**, given the above (nothing implemented):
+**Decision (2026-11-30): `watch` is dropped.** The options weighed were:
 
-1. **A bounded watch within the session's 15 minutes.** It is of little use: two or three checks at most.
-2. **Keep the session alive.** Not possible with what is known: requests from the CLI do not extend it.
-3. **No loop.** Drop `watch` and offer a one-shot check (`digi usage` with a threshold and an exit code), run soon
-   after signing in or from the app while it is open.
+1. **A bounded watch within the session's 15 minutes.** Two or three checks at most: not worth building.
+2. **Keep the session alive** (opt-in, capped at one hour). Not possible: requests from the CLI do not extend it.
+3. **A one-shot threshold check** (`digi usage` with a threshold and an exit code). It adds little over the `jq`
+   example and still needs a session less than 15 minutes old.
 
-What does help in any case: `digi auth status` could read the expiry of `midigi_bearer` offline and say when the
-session ends, instead of `logged_in: true` with `expires_at: null` (a separate change).
+It can come back if DIGI offers a way to renew a session (a refresh token, as other operators do) or if what keeps
+the website signed in turns out to be usable without circumventing its protections.
+
+`digi auth status` now reads the expiry of `midigi_bearer` offline and says when the session ends.
 
 ## 0.3: writes with safeguards (to be decided)
 

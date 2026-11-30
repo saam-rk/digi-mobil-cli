@@ -14,9 +14,12 @@ from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
 from digi_cli.redact import REDACTED, redact
-from digi_cli.ui import render_banner, render_config, render_doctor, render_theme
+from digi_cli.ui import fmt_time_left, render_banner, render_config, render_doctor, render_theme
 
 config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
+
+# `doctor` warns when the saved session ends within this many minutes (a real session lasts 15).
+SESSION_WARN_MINUTES = 5
 
 
 @guard
@@ -77,16 +80,16 @@ def doctor() -> None:
     if sess is None and not any(c["name"] == "Session" for c in checks):
         add("Session", "fail", "no session · digi auth login")
     elif sess is not None:
-        info = sess.public_dict()
-        if sess.is_expired:
+        seconds = sess.seconds_left()
+        if seconds is None:
+            # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
+            add("Session", "ok", f"saved, expiry unknown ({sess.source})")
+        elif seconds <= 0:
             add("Session", "fail", "expired · digi auth login")
         else:
-            days = info.get("expires_in_days")
-            if days is None:
-                # Real Mi DIGI tokens are opaque: only the Connection check below can tell whether DIGI accepts it.
-                add("Session", "ok", f"saved, expiry unknown ({info['source']})")
-            else:
-                add("Session", "ok" if days > 2 else "warn", f"expires in {days} days ({info['source']})")
+            # Compare before rounding for display so the warning starts at exactly five minutes.
+            status = "warn" if seconds <= SESSION_WARN_MINUTES * 60 else "ok"
+            add("Session", status, f"expires in {fmt_time_left(seconds / 60)} ({sess.source})")
         private = session.file_is_private(config.session_path())
         if private is False:
             add("session.json permissions", "warn", "readable by other users · chmod 600")

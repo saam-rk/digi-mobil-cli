@@ -57,6 +57,17 @@ def fmt_num(x: float | None, decimals: int = 2) -> str:
     return f"{x:,.{decimals}f}".rstrip("0").rstrip(".")
 
 
+def fmt_time_left(minutes: float) -> str:
+    """Time until the session ends: minutes for DIGI's 15-minute sessions, hours or days for longer ones."""
+    if minutes < 1:
+        return "less than a minute"
+    if round(minutes) < 60:
+        return f"{round(minutes)} min"
+    value, unit = (minutes / 60, "hour") if minutes < 1440 else (minutes / 1440, "day")
+    n = fmt_num(value, 1)
+    return f"{n} {unit}" if n == "1" else f"{n} {unit}s"
+
+
 def fmt_gb(x: float | None) -> str:
     if x is None:
         return "—"
@@ -124,6 +135,15 @@ def line_badges(line: Line) -> Text:
         t.append(" ")
         t.append_text(badge(" PREPAID ", "badge.prepaid"))
     return t
+
+
+SESSION_MINUTES = 15  # lifetime of a Mi DIGI session (the `midigi_bearer` JWT), observed on a real account
+
+
+def session_left_fraction(minutes: float, *, expires_with_bearer: bool) -> float:
+    """Use a fixed scale for each expiry source so the bar never fills up as time passes."""
+    scale = SESSION_MINUTES if expires_with_bearer else 24 * 1440
+    return min(max(minutes / scale, 0.0), 1.0)
 
 
 def bar(fraction: float, stops: list[str], width: int = BAR_WIDTH) -> Text:
@@ -686,7 +706,7 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
 # -- auth, doctor, config, theme ---------------------------------------------------------
 
 
-def render_auth_status(console: Console, d: dict[str, Any]) -> None:
+def render_auth_status(console: Console, d: dict[str, Any], *, expires_with_bearer: bool = False) -> None:
     env = d.get("source") == "env"
     if not d.get("logged_in"):
         rejected = d.get("verified") is False  # `--check` asked DIGI and it said no
@@ -698,16 +718,17 @@ def render_auth_status(console: Console, d: dict[str, Any]) -> None:
         console.print(card(body, "Session"))
         return
     # Offline unless `--check`: without it this only reads the saved session, so it does not claim DIGI accepts it.
-    days = d.get("expires_in_days")
+    minutes = d.get("expires_in_minutes")
     verified = d.get("verified") is True
     origin = "session from DIGI_TOKEN" if env else "saved session"
     checked = (" · DIGI accepts it", "ok") if verified else (" · not checked with DIGI", "muted")
     status = Text.assemble(("● ", "ok"), (origin, "ok"), checked)
-    if days is None:
+    if minutes is None:
         expires = Text("unknown (DIGI's token does not say)", style="muted")
     else:
         stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
-        expires = Text.assemble(bar(min(max(days / 24, 0), 1), stops, 20), f"  {fmt_num(days, 1)} days")
+        fraction = session_left_fraction(minutes, expires_with_bearer=expires_with_bearer)
+        expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
     rows = [
         ("Status", status),
         ("Expires", expires),

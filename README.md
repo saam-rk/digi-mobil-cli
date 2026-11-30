@@ -225,8 +225,8 @@ see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a suppor
 - **Firefox is not supported** for the sign-in window. **Edge** on Windows only by explicit request
   (`DIGI_BROWSER`): on one Windows 11 computer its temporary profile, which holds a live session, could not be
   deleted. **Snap and Flatpak** browsers on Linux may not work. In every case, `digi auth login --paste` works.
-- **The session expiry is unknown** until DIGI rejects it: the token is opaque, so the first 401 tells you to sign
-  in again.
+- **The session lasts 15 minutes** from sign-in, and using it does not extend it. `digi auth status` reads the
+  expiry from the `midigi_bearer` cookie; a session without it has an unknown expiry until DIGI rejects it.
 - **Prepaid contracts have no invoices**: use Top-ups / `digi recharges`.
 - **The data is not real-time**: DIGI updates usage with a delay, and the app does not refresh by itself.
 - **No changes to your account** (plans, extras, services): possible future writes, and their safeguards, are in

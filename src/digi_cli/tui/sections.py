@@ -43,12 +43,13 @@ from digi_cli.ui import (
     fmt_date,
     fmt_eur,
     fmt_gb,
-    fmt_num,
     fmt_phone,
+    fmt_time_left,
     invoice_status,
     kv_grid,
     line_badges,
     now_hm,
+    session_left_fraction,
     sparkline,
     status_dot,
     table,
@@ -1082,6 +1083,7 @@ class AccountSection(Section):
             "account": account,
             "account_error": error,
             "session": sess.public_dict() if sess else None,
+            "expires_with_bearer": sess.expires_with_bearer if sess else False,
             "source": sess.source if sess else None,
             "settings": {k: config.load_settings().get(k) for k in config.SETTINGS_KEYS},
         }
@@ -1104,14 +1106,15 @@ class AccountSection(Section):
 
         s = d["session"]
         if s:
-            days = s.get("expires_in_days")
-            if days is None:
-                expires: Any = Text("unknown (DIGI's token does not say)", style="muted")
+            minutes = s.get("expires_in_minutes")
+            if not s.get("logged_in"):
+                expires: Any = Text("already expired", style="err")
+            elif minutes is None:
+                expires = Text("unknown (DIGI's token does not say)", style="muted")
             else:
-                frac = min(max(days / 24, 0), 1)
-                expires = Text.assemble(
-                    bar(frac, [PALETTE["red"], PALETTE["orange"], PALETTE["green"]], 20), f"  {fmt_num(days, 1)} days"
-                )
+                stops = [PALETTE["red"], PALETTE["orange"], PALETTE["green"]]
+                fraction = session_left_fraction(minutes, expires_with_bearer=d["expires_with_bearer"])
+                expires = Text.assemble(bar(fraction, stops, 20), f"  {fmt_time_left(minutes)}")
             if not s.get("logged_in"):
                 state = Text("● expired", style="err")
             elif acc is not None:  # DIGI answered with this session
