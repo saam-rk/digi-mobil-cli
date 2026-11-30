@@ -64,8 +64,9 @@ def _make_console(stderr: bool = False) -> Console:
         kwargs.update(no_color=True, color_system=None, emoji=False)
     elif STATE.forced_pretty and not stderr:
         kwargs.update(force_terminal=True, color_system="truecolor")
-    if os.environ.get("DIGI_WIDTH"):
-        kwargs["width"] = int(os.environ["DIGI_WIDTH"])
+    width = os.environ.get("DIGI_WIDTH", "").strip()
+    if width.isdigit() and int(width) > 0:  # anything else is ignored: a bad value must not break every command
+        kwargs["width"] = int(width)
     return Console(**kwargs)
 
 

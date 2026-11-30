@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import functools
+import sys
+import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, TypeVar
+from typing import Any, NoReturn, TypeVar
 
 import httpx
 import typer
+from typer.exceptions import TyperException
 
 from digi_cli import config, output, session
 from digi_cli.api.client import DigiClient, debug_logger
@@ -23,19 +26,48 @@ MIN_INTERVAL: float = 0.35
 
 
 def guard(fn: F) -> F:
-    """Turn DigiError into stable output (JSON on stderr or a panel) and its exit code."""
+    """Turn every error into stable output (JSON on stderr or a panel) and its exit code.
+
+    ``DigiError`` keeps its code. A file-system error or a bug becomes ``error`` (exit 1) instead of a traceback,
+    so scripts always get the JSON error line. ``typer.Exit`` and argument errors pass through untouched.
+    """
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         try:
             return fn(*args, **kwargs)
         except DigiError as exc:
-            output.fail(exc)
-            raise typer.Exit(exc.exit_code) from None
+            _fail(exc)
         except KeyboardInterrupt:
             raise typer.Exit(130) from None
+        except (typer.Exit, typer.Abort, TyperException):
+            raise
+        except OSError as exc:
+            _fail(_os_error(exc))
+        except Exception as exc:
+            if output.STATE.verbose:
+                traceback.print_exc(file=sys.stderr)
+            # The exception text is not shown: it could carry pieces of a DIGI response.
+            _fail(
+                DigiError(
+                    f"Unexpected error ({type(exc).__name__}).",
+                    hint="Run it again with --verbose to see the traceback, and report it without personal data.",
+                )
+            )
 
     return wrapper  # type: ignore[return-value]
+
+
+def _fail(exc: DigiError) -> NoReturn:
+    output.fail(exc)
+    raise typer.Exit(exc.exit_code) from None
+
+
+def _os_error(exc: OSError) -> DigiError:
+    where = f" «{exc.filename}»" if exc.filename else ""
+    reason = exc.strerror or type(exc).__name__
+    hint = "Check that the path exists and that you can write to it."
+    return DigiError(f"Could not use{where}: {reason}.", hint=hint)
 
 
 @contextmanager

@@ -421,3 +421,59 @@ def test_auth_login_without_a_browser_falls_back_to_paste(fake, monkeypatch) -> 
     r = run("--json", "auth", "login", input=midigi_cookie(make_jwt()))
     assert r.exit_code == 0, r.stderr
     assert js(r)["method"] == "paste"
+
+
+# -- errors outside DIGI keep the JSON contract ----------------------------------------------------------------
+
+
+def test_download_into_an_existing_file_is_a_usage_error(fake, logged_in, tmp_path: Path) -> None:
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    r = run("--json", "invoices", "download", "-o", str(blocker))
+    assert r.exit_code == 2 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "usage" and "is a file" in err["message"]
+    assert fake.calls == []
+
+
+def test_an_invalid_digi_width_is_ignored(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setenv("DIGI_WIDTH", "abc")
+    assert run("--pretty", "usage").exit_code == 0
+    r = run("--pretty", "--plain", "usage", "does-not-exist")
+    assert r.exit_code == 4 and "No line" in r.stderr
+
+
+def test_file_system_errors_give_a_json_error(fake, monkeypatch) -> None:
+    from conftest import make_jwt
+    from digi_cli import session
+
+    def denied(sess: object) -> None:
+        raise PermissionError(13, "Permission denied", "/somewhere/session.json")
+
+    monkeypatch.setattr(session, "save", denied)
+    r = run("--json", "auth", "import", "--stdin", "--no-verify", input=midigi_cookie(make_jwt()))
+    assert r.exit_code == 1 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "error" and "Permission denied" in err["message"] and "session.json" in err["message"]
+
+
+def test_a_bug_gives_a_json_error_without_its_text(fake, logged_in, monkeypatch) -> None:
+    from digi_cli.commands import account
+
+    def bug(c: object) -> None:
+        raise ValueError("part of a response: 612345678")
+
+    monkeypatch.setattr(account, "fetch_contracts", bug)
+    r = run("--json", "lines")
+    assert r.exit_code == 1 and not r.stdout
+    err = json.loads(r.stderr)["error"]
+    assert err["code"] == "error" and "ValueError" in err["message"]
+    assert "612345678" not in r.stderr and "Traceback" not in r.stderr
+    assert "Traceback" in run("--json", "--verbose", "lines").stderr
+
+
+def test_commands_that_exit_on_purpose_keep_their_exit_code(fake) -> None:
+    r = run("--json", "auth", "status")
+    assert r.exit_code == 3 and js(r) == {"logged_in": False}
+    r = run("--json", "doctor")
+    assert r.exit_code == 1 and any(c["status"] == "fail" for c in js(r))
