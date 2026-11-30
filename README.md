@@ -205,18 +205,21 @@ checked by hand with a real account.
   the app.
 - On a **prepaid** account: `home`, `usage`, `recharges`, `me`, `contracts`, `lines`, `notifications`, `services`,
   `puk` and `doctor` (all exit 0).
-- `fiber` on an account **without fiber**: it handles it and exits 0.
+- `fiber` was tried on an account **without fiber**. With no fiber line to select, the CLI reports `not_found`
+  (exit 4).
 
 **Not checked with a real account yet**
 
 - **Postpaid** accounts: invoices (list, estimate, PDF download), and with them the Home billing card.
-- `fiber` on an account **with fiber** (speed, router and Wi-Fi). These commands follow the shape of Mi DIGI's
-  website code, which may not match every real response ([risk T8](docs/RISKS.md)). If a command fails with
-  exit 7, `digi --raw --json <command>` shows DIGI's answer with personal data redacted.
+- `fiber` on an account **with fiber** (speed, router and Wi-Fi). The parser is based on Mi DIGI's website code,
+  which may not match every real response ([risk T8](docs/RISKS.md)).
 - The browser sign-in on **macOS and Linux**, and the whole thing on a **server over SSH**, including whether DIGI
   accepts a session created on another network.
 
 **Known limits**
+
+If a command fails with exit 7, `--raw --json` still prints the error, not the original response. For debugging,
+see [`digi raw PATH`](docs/COMMANDS.md) for inspecting JSON returned by a supported read-only endpoint.
 
 - **No username and password sign-in**, by design: you always sign in on DIGI's website.
 - **Firefox is not supported** for the sign-in window. **Edge** on Windows only by explicit request
