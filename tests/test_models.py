@@ -210,7 +210,8 @@ def test_real_prepaid_account_and_line() -> None:
 
 
 def test_real_prepaid_usage_ends_with_the_active_bundle() -> None:
-    u = parse_usage(body("real/prepaid_mobile.json"), real_line(), today=date(2026, 11, 20))
+    line = real_line()
+    u = parse_usage(body("real/prepaid_mobile.json"), line, today=date(2026, 11, 20))
     assert [(b.kind, b.remaining_gb, b.total_gb) for b in u.buckets] == [
         ("product", 50.0, 50.0),
         ("accumulated", 13.2, 64.26),
@@ -219,6 +220,8 @@ def test_real_prepaid_usage_ends_with_the_active_bundle() -> None:
     # estimatedTerminationDate was the capture day (2026-11-20 here), which gave 0 days left. The active
     # bundle, bought with the 2026-11-14 top-up, ends on 2026-12-14.
     assert (u.billing_start, u.billing_end, u.days_left) == (None, "2026-12-14", 24)
+    # The package is named after the SIM card; the plan is the active bundle's, as Mi DIGI shows it.
+    assert u.line is line and line.product == "50 GB + Ilimitadas"
 
 
 def test_real_prepaid_services_and_118_envelope() -> None:

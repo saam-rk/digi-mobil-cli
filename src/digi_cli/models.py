@@ -389,18 +389,19 @@ def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
     return Bucket(kind=kind, label=BUCKET_LABELS[kind], remaining_gb=round(remaining, 3), total_gb=round(total, 3))
 
 
-def _active_bundle_end(subscriber: dict[str, Any]) -> date | None:
+def _active_bundle(subscriber: dict[str, Any]) -> tuple[date, dict[str, Any]] | None:
+    """The active prepaid bundle in ``subscriber.products`` (the one ending first) and its end date."""
     products = subscriber.get("products")
     if not isinstance(products, list):
         return None
-    ends = [
-        d
+    active = [
+        (d, p)
         for p in products
         if isinstance(p, dict) and to_bool(p.get("active")) is True
         for d in [parse_date(p.get("endDate"))]
         if d
     ]
-    return min(ends) if ends else None
+    return min(active, key=lambda a: a[0]) if active else None
 
 
 def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
@@ -426,11 +427,18 @@ def parse_usage(data: Any, line: Line, today: date | None = None) -> Usage:
 
     start = parse_date(pick(data, "startBillingPeriod", "billingPeriod.start"))
     end = parse_date(pick(data, "endBillingPeriod", "billingPeriod.end"))
+    bundle = _active_bundle(subscriber) if line.is_prepaid else None
+    if bundle:
+        # A prepaid package is named after the SIM card ("Tarjetas de 10 Euro…"); the plan the user
+        # bought (e.g. "50 GB + Ilimitadas", as Mi DIGI shows it) is the active bundle's.
+        plan = to_str(pick(bundle[1], "commercialInfo.tradeName", "commercialInfo.name"))
+        if plan:
+            line.product = plan
     if end is None and line.is_prepaid:
         # Prepaid lines send no billing period. Each top-up buys a bundle in `subscriber.products`
-        # with its own `endDate` (30 days later in a real response); the active one's is used. In that
-        # response `estimatedTerminationDate` was the day of the query, so it is only the fallback.
-        end = _active_bundle_end(subscriber) or parse_date(data.get("estimatedTerminationDate"))
+        # with its own `endDate`: Mi DIGI shows it as the renewal date. In a real response
+        # `estimatedTerminationDate` was the day of the query, so it is only the fallback.
+        end = bundle[0] if bundle else parse_date(data.get("estimatedTerminationDate"))
     today = today or date.today()
     days_left = (end - today).days if end else None
     if days_left is not None:

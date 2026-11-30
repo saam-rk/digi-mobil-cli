@@ -68,7 +68,7 @@ Every product in the account: a mobile, a fiber connection, a landline, TV or st
 | `type_code` | string \| null | DIGI's numeric product type (`2` = mobile, `1` = fiber…) |
 | `msisdn` | string \| null | Phone number, without `+34`. `null` for fiber and TV |
 | `alias` | string \| null | Name the person gave the line in Mi DIGI |
-| `product` | string \| null | Plan name, e.g. `Combo 50 GB` |
+| `product` | string \| null | Plan name, e.g. `Combo 50 GB`. On prepaid lines, `lines` and `contracts` give the SIM card's name (`Tarjetas de 10 Euro…`); `usage` and `home` give the active bundle's (`50 GB + Ilimitadas`) |
 | `frontend_id` | string \| null | DIGI's internal product ID. `29`…`33` are unlimited-data plans |
 | `is_prepaid` | bool | Prepaid line |
 | `status` | string \| null | Status as DIGI reports it |

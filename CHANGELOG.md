@@ -3,7 +3,7 @@
 ## Unreleased (experiment)
 
 - Normalizers checked against real, anonymized prepaid responses (`tests/fixtures/real/`). Fixed: the plan name of
-  each line (`product`), the end of a prepaid bundle (`billing_end` now comes from the active bundle's `endDate` instead
+  each line (`product`; on prepaid lines, `usage` and `home` show the active bundle, e.g. `50 GB + Ilimitadas`), the end of a prepaid bundle (`billing_end` now comes from the active bundle's `endDate` instead
   of `estimatedTerminationDate`, which was the day of the query and gave 0 days left), the real names of line services, the 118xx status (no more
   fake `success` service; one entry per level) and the top-up channel (`method`).
 - `--raw` and `--verbose` also redact surnames, the account holder, the contact phone, addresses and DIGI's internal
