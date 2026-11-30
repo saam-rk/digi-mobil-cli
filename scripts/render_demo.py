@@ -87,7 +87,7 @@ def save_svg(out_dir: Path, name: str, svg: str) -> None:
 
 def main() -> None:
     os.environ["DIGI_CONFIG_DIR"] = tempfile.mkdtemp()
-    # Opaque, like a real Mi DIGI token (not a JWT): the app shows no expiry, as with a real account.
+    # Opaque, like a real Mi DIGI token (not a JWT), and no `midigi_bearer` cookie: the app shows no expiry.
     os.environ["DIGI_TOKEN"] = "0" * 40
     os.environ["DIGI_UUID"] = "demo-uuid-0000"
 
