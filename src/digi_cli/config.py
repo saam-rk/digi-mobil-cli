@@ -12,6 +12,7 @@ from platformdirs import user_config_dir
 
 from digi_cli import APP_NAME
 from digi_cli.errors import UsageError
+from digi_cli.i18n import tr
 
 DEFAULT_API_BASE = "https://midigi-backend-es.digimobil.es"
 WEB_LOGIN_URL = "https://midigi.digimobil.es/login"
@@ -51,8 +52,8 @@ def api_base() -> str:
     base = os.environ.get("DIGI_API_BASE", DEFAULT_API_BASE).rstrip("/")
     if not is_allowed_host(base):
         raise UsageError(
-            f"DIGI_API_BASE is not an HTTPS host of {ALLOWED_DOMAIN}: {base}",
-            hint="For security, your session is only sent to *.digimobil.es.",
+            tr("DIGI_API_BASE is not an HTTPS host of {domain}: {base}", domain=ALLOWED_DOMAIN, base=base),
+            hint=tr("For security, your session is only sent to *.digimobil.es."),
         )
     return base
 

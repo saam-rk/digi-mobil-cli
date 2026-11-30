@@ -35,6 +35,7 @@ from typing import Any, Protocol
 
 from digi_cli import config
 from digi_cli.errors import DigiError
+from digi_cli.i18n import tr
 
 PROFILE_PREFIX = "digimobil-cli-login-"
 STALE_PROFILE_AGE = 2 * 3600  # seconds; a profile this old belongs to a run that crashed
@@ -58,14 +59,16 @@ class BrowserUnavailable(DigiError):
     code = "browser_unavailable"
     exit_code = 1
 
-    def __init__(self, message: str = "No supported browser was found.", *, leftover: Path | None = None, **kw: Any):
+    def __init__(self, message: str | None = None, *, leftover: Path | None = None, **kw: Any):
         self.leftover = leftover
         kw.setdefault(
             "hint",
-            "Install Chrome, Chromium or Brave, set DIGI_BROWSER to a supported executable, "
-            "or import the session by hand: digi auth login --paste",
+            tr(
+                "Install Chrome, Chromium or Brave, set DIGI_BROWSER to a supported executable, "
+                "or import the session by hand: digi auth login --paste"
+            ),
         )
-        super().__init__(message, **kw)
+        super().__init__(message or tr("No supported browser was found."), **kw)
 
 
 class WindowClosed(Exception):
@@ -113,7 +116,7 @@ def find_browser() -> Path | None:
     if override:
         found = shutil.which(override) or (override if Path(override).is_file() else None)
         if not found:
-            raise BrowserUnavailable(f"DIGI_BROWSER does not point to an executable: {override}")
+            raise BrowserUnavailable(tr("DIGI_BROWSER does not point to an executable: {path}", path=override))
         return Path(found)
     if sys.platform == "win32":
         candidates = _windows_candidates()
@@ -167,11 +170,11 @@ def browser_name(path: Path) -> str:
 
 def cleanup_disclosure(executable: Path) -> str:
     if sys.platform == "win32" and browser_name(executable) == "Edge":
-        return (
+        return tr(
             "tries to delete the temporary profile. On Windows, Edge may leave a profile containing your live "
             "session that you cannot delete. Cancel and paste instead to avoid this risk."
         )
-    return "deletes the temporary profile."
+    return tr("deletes the temporary profile.")
 
 
 # -- DevTools protocol over a minimal WebSocket ----------------------------------------------------------------
@@ -324,7 +327,7 @@ class BrowserWindow:
 
     def __init__(self, executable: Path, url: str, *, startup_timeout: float = 20.0) -> None:
         if not config.is_allowed_host(url):
-            raise DigiError("Only Mi DIGI (https://*.digimobil.es) can be opened in the sign-in window.")
+            raise DigiError(tr("Only Mi DIGI (https://*.digimobil.es) can be opened in the sign-in window."))
         sweep_stale_profiles()
         self.profile = Path(tempfile.mkdtemp(prefix=PROFILE_PREFIX))
         self.leftover: Path | None = None
@@ -342,7 +345,9 @@ class BrowserWindow:
             self.proc = _spawn(args)
         except OSError as exc:
             leftover = None if _remove_profile(self.profile) else self.profile
-            raise BrowserUnavailable(f"Could not start {browser_name(executable)}.", leftover=leftover) from exc
+            raise BrowserUnavailable(
+                tr("Could not start {browser}.", browser=browser_name(executable)), leftover=leftover
+            ) from exc
         atexit.register(self.close)
         try:
             port, path = self._wait_for_endpoint(startup_timeout)
@@ -354,9 +359,9 @@ class BrowserWindow:
                     print(f"warning: could not delete the temporary browser profile: {self.leftover}", file=sys.stderr)
                 raise
             raise BrowserUnavailable(
-                f"{browser_name(executable)} started but its sign-in window could not be followed.",
+                tr("{browser} started but its sign-in window could not be followed.", browser=browser_name(executable)),
                 leftover=self.leftover,
-                hint=(
+                hint=tr(
                     "Close any window it left open and try again, or import the session by hand: "
                     "digi auth login --paste"
                 ),

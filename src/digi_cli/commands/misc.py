@@ -13,7 +13,7 @@ from digi_cli import __version__, config, i18n, output, session
 from digi_cli.api import endpoints as ep
 from digi_cli.commands.common import client, fetch_contracts, guard
 from digi_cli.errors import DigiError, UsageError
-from digi_cli.i18n import tr
+from digi_cli.i18n import mark, tr
 from digi_cli.redact import REDACTED, redact
 from digi_cli.ui import fmt_time_left, render_banner, render_config, render_doctor, render_theme
 
@@ -31,16 +31,16 @@ def raw(
 ) -> None:
     """Read-only GET to the API (for debugging), with secrets redacted. Blocks login, payments and side effects."""
     if "://" in path or ".." in path:
-        raise UsageError("Pass only the relative path, without a host or '..'.")
+        raise UsageError(tr("Pass only the relative path, without a host or '..'."))
     if ep.is_blocked(path):
         raise UsageError(
-            f"«{path}» is blocked in digi raw (login, payments, impersonation or side effects).",
-            hint="See docs/API.md → «Endpoints the CLI deliberately does not use».",
+            tr("«{path}» is blocked in digi raw (login, payments, impersonation or side effects).", path=path),
+            hint=tr("See docs/API.md → «Endpoints the CLI deliberately does not use»."),
         )
     params: dict[str, Any] = {}
     for p in param:
         if "=" not in p:
-            raise UsageError(f"Parameter without '=': {p}")
+            raise UsageError(tr("Parameter without '=': {param}", param=p))
         k, v = p.split("=", 1)
         params[k] = v
     with client() as c, output.working():
@@ -71,49 +71,57 @@ def doctor() -> None:
         add("API", "fail", exc.message)
         base = None
     cdir = config.config_dir()
-    add("Configuration", "ok", str(cdir))
+    add(mark("Configuration"), "ok", str(cdir))
 
     sess = None
     try:
         sess = session.load(required=False)
     except DigiError as exc:
-        add("Session", "fail", exc.message)
+        add(mark("Session"), "fail", exc.message)
     if sess is None and not any(c["name"] == "Session" for c in checks):
-        add("Session", "fail", "no session · digi auth login")
+        add("Session", "fail", tr("no session · digi auth login"))
     elif sess is not None:
         seconds = sess.seconds_left()
         if seconds is None:
             # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
-            add("Session", "ok", f"saved, expiry unknown ({sess.source})")
+            add("Session", "ok", tr("saved, expiry unknown ({source})", source=sess.source))
         elif seconds <= 0:
-            add("Session", "fail", "expired · digi auth login")
+            add("Session", "fail", tr("expired · digi auth login"))
         else:
             # Compare before rounding for display so the warning starts at exactly five minutes.
             status = "warn" if seconds <= SESSION_WARN_MINUTES * 60 else "ok"
-            add("Session", status, f"expires in {fmt_time_left(seconds / 60)} ({sess.source})")
+            add(
+                "Session",
+                status,
+                tr("expires in {time} ({source})", time=fmt_time_left(seconds / 60), source=sess.source),
+            )
         private = session.file_is_private(config.session_path())
         if private is False:
-            add("session.json permissions", "warn", "readable by other users · chmod 600")
+            add(mark("session.json permissions"), "warn", tr("readable by other users · chmod 600"))
         elif private is True:
             add("session.json permissions", "ok", "0600")
         else:
-            add("session.json permissions", "skip", "not applicable on Windows")
+            add("session.json permissions", "skip", tr("not applicable on Windows"))
 
     if sess is not None and not sess.is_expired and base:
         try:
-            with client() as c, output.working("Talking to DIGI…"):
+            with client() as c, output.working(tr("Talking to DIGI…")):
                 contracts = fetch_contracts(c)
             n = sum(len(ct.lines) for ct in contracts)
-            add("Connection", "ok", f"{len(contracts)} contract(s), {n} product(s)")
             add(
-                "API shape",
+                mark("Connection"),
+                "ok",
+                tr("{contracts} contract(s), {products} product(s)", contracts=len(contracts), products=n),
+            )
+            add(
+                mark("API shape"),
                 "ok" if contracts else "warn",
-                "recognized" if contracts else "no contracts",
+                tr("recognized") if contracts else tr("no contracts"),
             )
         except DigiError as exc:
             add("Connection", "fail", f"{exc.code}: {exc.message}")
     else:
-        add("Connection", "skip", "no valid session")
+        add("Connection", "skip", tr("no valid session"))
 
     output.emit(checks, render_doctor)
     if any(c["status"] == "fail" for c in checks):

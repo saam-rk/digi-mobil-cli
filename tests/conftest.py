@@ -16,7 +16,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from digi_cli import browser, output
+from digi_cli import browser, i18n, output
 from digi_cli.commands import common
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -90,8 +90,10 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     # Window tests must never sweep real temporary browser profiles on this computer.
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setenv("DIGI_CONFIG_DIR", str(tmp_path / "cfg"))
-    for var in ("DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE", "DIGI_OUTPUT", "NO_COLOR"):
+    for var in ("DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE", "DIGI_OUTPUT", "NO_COLOR", "DIGI_LANG"):
         monkeypatch.delenv(var, raising=False)
+    # English unless a test picks another language: read again from this test's (empty) settings.
+    monkeypatch.setattr(i18n, "_current", None)
     monkeypatch.setattr(common, "MIN_INTERVAL", 0.0)
     monkeypatch.delenv("DIGI_BROWSER", raising=False)
     # Same result on a desktop and on a headless CI runner: tests that need "no display" remove it themselves.

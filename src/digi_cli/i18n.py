@@ -92,6 +92,19 @@ def tr(text: str, /, **values: Any) -> str:
     return out.format(**values) if values else out
 
 
+def tr_in(context: str, text: str, /, **values: Any) -> str:
+    """``tr`` for a word that another language translates differently depending on what it describes.
+
+    The catalog key is ``"context|text"`` (``"session|active"`` → «activa», where a service is «activo»); without
+    an entry for it, ``text`` is translated as usual.
+    """
+    lang = active()
+    key = f"{context}|{text}"
+    out = _catalog(lang).get(key) if lang != DEFAULT else None
+    out = out or translate(text, lang)
+    return out.format(**values) if values else out
+
+
 def ntr(singular: str, plural: str, n: int, /, **values: Any) -> str:
     """``tr`` for a text that depends on a count. ``{n}`` is filled in with ``n``."""
     return tr(singular if n == 1 else plural, n=n, **values)

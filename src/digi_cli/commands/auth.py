@@ -16,11 +16,13 @@ from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
 from digi_cli.commands.common import guard
 from digi_cli.errors import ApiChanged, AuthExpired, NotAuthenticated, UsageError
+from digi_cli.i18n import mark, tr
 from digi_cli.ui import card, fmt_time_left, render_auth_status
 
 app = typer.Typer(help="Mi DIGI session: browser sign-in, import, status and logout.", no_args_is_help=True)
 
-GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser: https://midigi.digimobil.es/login.
+GUIDE = mark(
+    """[bold]1.[/] Sign in to Mi DIGI in your browser: https://midigi.digimobil.es/login.
 [bold]2.[/] Open DevTools with [digi.accent]F12[/].
 [bold]3.[/] Copy the session (recommended: the full Cookie header):
    [digi.accent]B[/]  Network → reload → a GET request to midigi-backend-es → Request Headers → [bold]cookie[/]
@@ -30,9 +32,11 @@ GUIDE = """[bold]1.[/] Sign in to Mi DIGI in your browser: https://midigi.digimo
 [bold]4.[/] Paste it below. The input is [bold]hidden[/] and is not saved in your history.
 
 [muted]The CLI never asks for your password or tries to get around DIGI's captcha.[/]"""
+)
 
 
-CONSENT = """digi will open Mi DIGI in a [bold]separate {browser} window[/] with a new, empty profile:
+CONSENT = mark(
+    """digi will open Mi DIGI in a [bold]separate {browser} window[/] with a new, empty profile:
 
 • It does [bold]not[/] use your usual browser profile, its cookies or saved passwords.
 • You sign in yourself on DIGI's website (2FA and captcha included). digi never sees your password or codes
@@ -44,8 +48,9 @@ CONSENT = """digi will open Mi DIGI in a [bold]separate {browser} window[/] with
 
 It waits up to {minutes} min. [bold]Ctrl+C[/] cancels; your current session stays until the new one is verified.
 [muted]No browser? Answer no to paste the Cookie header instead (or use --paste).[/]"""
+)
 
-NO_DISPLAY = (
+NO_DISPLAY = mark(
     "No graphical display here (DISPLAY and WAYLAND_DISPLAY are not set), so no browser window can open. "
     "Sign in to Mi DIGI on another device and paste the session."
 )
@@ -62,7 +67,7 @@ def _do_import(text: str, uuid: str | None, verify: bool) -> None:
     sess = session.parse_import(text, uuid=uuid)
     name = None
     if verify:
-        with output.working("Checking the session with DIGI…"):
+        with output.working(tr("Checking the session with DIGI…")):
             name = login.verify_pasted(sess, _verify)
     _save_and_report(sess, name, verified=verify, method="paste")
 
@@ -74,13 +79,13 @@ def _save_and_report(sess: session.Session, name: str | None, *, verified: bool,
         output.print_json(data)
         return
     msg = Text()
-    msg.append("✓ Session imported", style="ok")
+    msg.append("✓ " + tr("Session imported"), style="ok")
     if name:
-        msg.append(f" · hello, {name}", style="bold")
+        msg.append(" · " + tr("hello, {name}", name=name), style="bold")
     minutes = data.get("expires_in_minutes")
     if minutes is not None:
-        msg.append(f"\nExpires in {fmt_time_left(minutes)}", style="muted")
-    msg.append("\n\nTry:  ", style="muted")
+        msg.append("\n" + tr("Expires in {time}", time=fmt_time_left(minutes)), style="muted")
+    msg.append("\n\n" + tr("Try:") + "  ", style="muted")
     msg.append("digi home", style="digi.accent")
     output.console().print(card(msg, "Mi DIGI"))
 
@@ -101,30 +106,33 @@ def _interactive() -> bool:
 
 def _pick_browser() -> Path | None:
     if not browser.has_display():
-        output.note(NO_DISPLAY)
+        output.note(tr(NO_DISPLAY))
         return None
     try:
         exe = browser.find_browser()
     except browser.BrowserUnavailable as exc:
-        output.note(f"{exc.message} Paste the session instead.", "warn")
+        output.note(f"{exc.message} " + tr("Paste the session instead."), "warn")
         return None
     if exe is None:
-        output.note("No browser selected automatically. Paste the session, or set DIGI_BROWSER to choose a browser.")
+        output.note(
+            tr("No browser selected automatically. Paste the session, or set DIGI_BROWSER to choose a browser.")
+        )
     return exe
 
 
 def _consent(exe: Path, timeout: int) -> bool:
-    text = CONSENT.format(
+    text = tr(CONSENT).format(
         browser=browser.browser_name(exe), cleanup=browser.cleanup_disclosure(exe), minutes=max(1, round(timeout / 60))
     )
-    output.err_console().print(card(Text.from_markup(text), "Sign in with a browser window"))
-    return typer.confirm("Open the sign-in window?", default=False, err=True)
+    output.err_console().print(card(Text.from_markup(text), tr("Sign in with a browser window")))
+    return typer.confirm(tr("Open the sign-in window?"), default=False, err=True)
 
 
 def _browser_flow(exe: Path, timeout: int) -> None:
     cancel = threading.Event()
     live = None if output.STATE.json or output.STATE.plain else output.err_console()
-    status = live.status("[digi.accent]Starting…[/]", spinner="dots12", spinner_style="digi.cyan") if live else None
+    starting = f"[digi.accent]{tr('Starting…')}[/]"
+    status = live.status(starting, spinner="dots12", spinner_style="digi.cyan") if live else None
 
     def on_status(message: str) -> None:
         if message.startswith("warning:"):
@@ -172,12 +180,12 @@ def login_(
                 _browser_flow(exe, timeout)
                 return
             no_browser = True
-            output.note("No window opened. Paste the session instead (Ctrl+C to quit).")
+            output.note(tr("No window opened. Paste the session instead (Ctrl+C to quit)."))
     if not output.STATE.json:
-        output.err_console().print(card(Text.from_markup(GUIDE), "Sign in to Mi DIGI"))
+        output.err_console().print(card(Text.from_markup(tr(GUIDE)), tr("Sign in to Mi DIGI")))
     if not no_browser and not browser.open_usual_browser(config.WEB_LOGIN_URL):
-        output.note(f"Open it yourself, on this or another device: {config.WEB_LOGIN_URL}")
-    text = _read_secret("Paste the `midigi` cookie or the Cookie header (hidden): ")
+        output.note(tr("Open it yourself, on this or another device: {url}", url=config.WEB_LOGIN_URL))
+    text = _read_secret(tr("Paste the `midigi` cookie or the Cookie header (hidden): "))
     _do_import(text, uuid, verify)
 
 
@@ -191,12 +199,12 @@ def import_(
 ) -> None:
     """Import the browser session (full Cookie header recommended; or the `midigi` cookie, or a token + --uuid)."""
     if cookie:
-        output.note("Warning: --cookie leaves the token in your shell history. Prefer `digi auth import`.", "warn")
+        output.note(tr("Warning: --cookie leaves the token in your shell history. Prefer `digi auth import`."), "warn")
         text = cookie
     elif stdin or not sys.stdin.isatty():
         text = sys.stdin.read()
     else:
-        text = getpass.getpass("Paste the `midigi` cookie or the Cookie header (hidden): ")
+        text = getpass.getpass(tr("Paste the `midigi` cookie or the Cookie header (hidden): "))
     _do_import(text, uuid, verify)
 
 
@@ -218,11 +226,11 @@ def status(
     data = sess.public_dict()
     if check and data["logged_in"]:  # DIGI rejects an expired session and use does not extend it: no request
         try:
-            with output.working("Checking the session with DIGI…"):
+            with output.working(tr("Checking the session with DIGI…")):
                 with DigiClient(sess, transport=common.TRANSPORT_FACTORY(), max_retries=0) as c:
                     info = c.user_info()
                 if not isinstance(info, dict) or not info or info.get("_error") or info.get("error"):
-                    raise ApiChanged("getUserInfo did not return account information.")
+                    raise ApiChanged(tr("getUserInfo did not return account information."))
         except AuthExpired:
             data |= {"logged_in": False, "verified": False}
         else:
@@ -238,12 +246,12 @@ def logout() -> None:
     """Delete the session saved on this machine."""
     current = session.load(required=False)
     if current is not None and current.source == "env":
-        raise UsageError("The session comes from DIGI_TOKEN; delete the environment variable.")
+        raise UsageError(tr("The session comes from DIGI_TOKEN; delete the environment variable."))
     removed = session.delete()
     data = {"logged_out": True, "removed": removed}
     if output.STATE.json:
         output.print_json(data)
     else:
-        msg = "✓ Local session deleted." if removed else "There was no saved session."
+        msg = "✓ " + tr("Local session deleted.") if removed else tr("There was no saved session.")
         output.console().print(Text(msg, style="ok" if removed else "muted"))
-        output.note("To invalidate the token on the server, also sign out from the website.")
+        output.note(tr("To invalidate the token on the server, also sign out from the website."))

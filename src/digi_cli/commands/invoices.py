@@ -11,6 +11,7 @@ from rich.text import Text
 from digi_cli import output
 from digi_cli.commands.common import client, fetch_contracts, guard, select_contract
 from digi_cli.errors import NotFound, UsageError
+from digi_cli.i18n import tr
 from digi_cli.models import Invoice, parse_estimated, parse_invoice, parse_invoices
 from digi_cli.ui import render_estimated, render_invoice, render_invoices
 
@@ -32,7 +33,9 @@ def list_(
     """Invoice history of the contract."""
     fmt = fmt.strip().lower()
     if fmt not in FORMATS:
-        raise UsageError(f"Unknown format «{fmt}».", hint="Use --format csv, or leave it out (JSON is --json).")
+        raise UsageError(
+            tr("Unknown format «{format}».", format=fmt), hint=tr("Use --format csv, or leave it out (JSON is --json).")
+        )
     with client() as c, output.working():
         ct = select_contract(fetch_contracts(c), contract, postpaid=True)
         items = parse_invoices(c.invoices(ct.id))
@@ -70,7 +73,7 @@ def last(contract: str = CONTRACT_OPT) -> None:
         ct = select_contract(fetch_contracts(c), contract, postpaid=True)
         raw = c.last_invoice(ct.id)
     if not raw:
-        raise NotFound("This contract has no invoices yet.")
+        raise NotFound(tr("This contract has no invoices yet."))
     inv = parse_invoice(raw if isinstance(raw, dict) else {})
     output.emit({"contract": ct, "invoice": inv}, render_invoice)
 
@@ -100,19 +103,23 @@ def download(
 ) -> None:
     """Download the PDF of an invoice (the latest one if you give no ID)."""
     if out.exists() and not out.is_dir():
-        raise UsageError(f"«{out}» is a file, not a folder.", hint="Pass a folder with --out (created if missing).")
+        raise UsageError(
+            tr("«{path}» is a file, not a folder.", path=out), hint=tr("Pass a folder with --out (created if missing).")
+        )
     out.mkdir(parents=True, exist_ok=True)
     saved: list[dict[str, object]] = []
-    with client() as c, output.working("Downloading from DIGI…"):
+    with client() as c, output.working(tr("Downloading from DIGI…")):
         ct = select_contract(fetch_contracts(c), contract, postpaid=True)
         items = parse_invoices(c.invoices(ct.id))
         if not items:
-            raise NotFound("This contract has no invoices.")
+            raise NotFound(tr("This contract has no invoices."))
         inv = next((i for i in items if i.id == invoice_id), None) if invoice_id else items[0]
         if inv is None:
-            raise NotFound(f"Invoice «{invoice_id}» not found.", hint="List the invoices: digi invoices list")
+            raise NotFound(
+                tr("Invoice «{id}» not found.", id=invoice_id), hint=tr("List the invoices: digi invoices list")
+            )
         if not inv.url:
-            raise UsageError("DIGI offers no PDF for that invoice.")
+            raise UsageError(tr("DIGI offers no PDF for that invoice."))
         jobs = [(inv.url, f"digi_invoice_{_safe(inv.date or '')}_{_safe(inv.id or '')}.pdf")]
         if details:
             jobs += [
@@ -136,5 +143,6 @@ def download(
         t = Text()
         t.append("✓ " if not f["skipped"] else "· ", style="ok" if not f["skipped"] else "muted")
         t.append(str(f["file"]), style="digi.accent")
-        t.append(f"  {int(f['bytes']) // 1024} KB" + ("  (already existed)" if f["skipped"] else ""), style="muted")
+        existed = "  " + tr("(already existed)") if f["skipped"] else ""
+        t.append(f"  {int(f['bytes']) // 1024} KB{existed}", style="muted")
         con.print(t)

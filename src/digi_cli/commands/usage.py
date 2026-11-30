@@ -6,6 +6,7 @@ import typer
 
 from digi_cli import output
 from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, select_line
+from digi_cli.i18n import tr
 from digi_cli.models import parse_usage
 from digi_cli.ui import card, render_usage, usage_body
 
@@ -21,7 +22,7 @@ def _render_many(console, usages) -> None:
         if i:
             parts.append(Text(""))
         parts.append(usage_body(u))
-    console.print(card(Group(*parts), f"Usage · {len(usages)} lines"))
+    console.print(card(Group(*parts), tr("Usage · {n} lines", n=len(usages))))
 
 
 @guard

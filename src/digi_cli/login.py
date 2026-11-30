@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 
 from digi_cli import browser, config, session
 from digi_cli.errors import AuthExpired, DigiError, NetworkError, UsageError
+from digi_cli.i18n import mark, tr
 
 DEFAULT_TIMEOUT = 300.0  # seconds the window waits for the person to sign in
 POLL_INTERVAL = 1.0  # how often the throwaway profile's cookies are read (local, never reaches DIGI)
@@ -34,7 +35,7 @@ MAX_VERIFICATIONS = 10  # checks against DIGI per attempt, then it gives up
 Verify = Callable[[session.Session], "str | None"]
 Status = Callable[[str], None]
 
-PASTE_HINT = (
+PASTE_HINT = mark(
     "Paste the full Cookie header instead: Network → a GET request to midigi-backend-es → Request Headers → cookie."
 )
 
@@ -43,8 +44,8 @@ class LoginCancelled(DigiError):
     code = "cancelled"
     exit_code = 130
 
-    def __init__(self, message: str = "Sign-in cancelled. The saved session was not changed.", **kw: Any):
-        super().__init__(message, **kw)
+    def __init__(self, message: str | None = None, **kw: Any):
+        super().__init__(message or tr("Sign-in cancelled. The saved session was not changed."), **kw)
 
 
 class LoginTimeout(DigiError):
@@ -80,10 +81,10 @@ def verify_pasted(sess: session.Session, verify: Verify) -> str | None:
     except AuthExpired as exc:
         if len(sess.cookies) > 1:
             raise
-        missing = "Only the `midigi` cookie was imported." if sess.cookies else "No cookies were imported."
+        missing = tr("Only the `midigi` cookie was imported.") if sess.cookies else tr("No cookies were imported.")
         raise AuthExpired(
-            "DIGI did not accept the session (401).",
-            hint=f"{missing} {PASTE_HINT}",
+            tr("DIGI did not accept the session (401)."),
+            hint=f"{missing} {tr(PASTE_HINT)}",
             details=exc.details,
         ) from exc
 
@@ -170,13 +171,13 @@ def browser_login(
     api_host = (api.hostname or "").lower()
     if api.scheme != "https" or not _domain_matches(api_host, config.ALLOWED_DOMAIN):
         # A developer override for manual imports must not redirect credentials from a live sign-in.
-        raise UsageError("Browser sign-in can only verify the session with an HTTPS DIGI API.")
+        raise UsageError(tr("Browser sign-in can only verify the session with an HTTPS DIGI API."))
     name = browser.browser_name(exe)
 
     if cancel.is_set():
         raise LoginCancelled()
     deadline = clock() + timeout
-    on_status(f"Opening Mi DIGI in a new {name} window…")
+    on_status(tr("Opening Mi DIGI in a new {browser} window…", browser=name))
     window_cm = factory(exe, config.WEB_LOGIN_URL)
     window: Window | None = None
     leftover: Path | None = None
@@ -197,9 +198,9 @@ def browser_login(
                     max_verifications=max_verifications,
                     clock=clock,
                 )
-                on_status("Session verified. Closing the sign-in window…")
+                on_status(tr("Session verified. Closing the sign-in window…"))
             except browser.WindowClosed as exc:
-                raise LoginCancelled("The browser window was closed before the sign-in finished.") from exc
+                raise LoginCancelled(tr("The browser window was closed before the sign-in finished.")) from exc
     except browser.BrowserUnavailable as exc:
         leftover = exc.leftover  # start-up can fail before the context manager yields a window
         raise
@@ -207,7 +208,11 @@ def browser_login(
         if window is not None:
             leftover = window.leftover
         if leftover is not None:
-            on_status(f"warning: could not delete the temporary browser profile, delete it yourself: {leftover}")
+            # The "warning:" prefix stays in English: the CLI and the app look for it.
+            on_status(
+                "warning: "
+                + tr("could not delete the temporary browser profile, delete it yourself: {path}", path=leftover)
+            )
     return result
 
 
@@ -234,8 +239,11 @@ def _wait_for_session(
     clock: Callable[[], float],
 ) -> LoginResult:
     on_status(
-        f"Sign in to Mi DIGI in the {browser_label} window (2FA and captcha included). "
-        "This screen continues by itself when DIGI accepts the session."
+        tr(
+            "Sign in to Mi DIGI in the {browser} window (2FA and captcha included). "
+            "This screen continues by itself when DIGI accepts the session.",
+            browser=browser_label,
+        )
     )
     not_before: dict[str, float] = {}  # per candidate: a rejected one is checked again only after a while
     last_check = float("-inf")
@@ -243,18 +251,18 @@ def _wait_for_session(
     last_error: DigiError | None = None
     for _ in _ticks(cancel, poll_interval):
         if not window.is_open():
-            raise LoginCancelled("The browser window was closed before the sign-in finished.")
+            raise LoginCancelled(tr("The browser window was closed before the sign-in finished."))
         if clock() >= deadline:
             if isinstance(last_error, NetworkError):
                 raise last_error
             if last_error is not None:
                 raise LoginTimeout(
-                    "Time is up: DIGI did not accept the session from the browser window.",
-                    hint="Run `digi auth login` again, or import the session by hand: digi auth login --paste",
+                    tr("Time is up: DIGI did not accept the session from the browser window."),
+                    hint=tr("Run `digi auth login` again, or import the session by hand: digi auth login --paste"),
                 )
             raise LoginTimeout(
-                "Time is up: no signed-in Mi DIGI session appeared in the browser window.",
-                hint="Run `digi auth login` again (use --timeout for more time) and finish signing in.",
+                tr("Time is up: no signed-in Mi DIGI session appeared in the browser window."),
+                hint=tr("Run `digi auth login` again (use --timeout for more time) and finish signing in."),
             )
         found = _candidate(digi_cookies(window.cookies(), api_host))
         now = clock()
@@ -263,27 +271,29 @@ def _wait_for_session(
         fingerprint, sess = found
         checks += 1
         last_check = now
-        on_status("Checking the session with DIGI…")
+        on_status(tr("Checking the session with DIGI…"))
         try:
             name = verify(sess)
         except AuthExpired as exc:
             last_error = exc
             not_before[fingerprint] = clock() + recheck_interval
-            on_status("DIGI has not accepted the session yet. Finish signing in in the browser window…")
+            on_status(tr("DIGI has not accepted the session yet. Finish signing in in the browser window…"))
         except NetworkError as exc:
             last_error = exc
-            on_status("Could not reach DIGI to check the session; trying again…")
+            on_status(tr("Could not reach DIGI to check the session; trying again…"))
         else:
             if cancel.is_set() or not window.is_open():
                 raise LoginCancelled()
             if clock() >= deadline:
-                raise LoginTimeout("Time is up: the session check did not finish before the sign-in timeout.")
+                raise LoginTimeout(tr("Time is up: the session check did not finish before the sign-in timeout."))
             return LoginResult(sess, name, "browser")
         if checks >= max_verifications:
             if isinstance(last_error, NetworkError):
                 raise last_error
             raise AuthExpired(
-                "DIGI did not accept the session from the browser window.",
-                hint="Sign out on the website, run `digi auth login` again, or import by hand: digi auth login --paste",
+                tr("DIGI did not accept the session from the browser window."),
+                hint=tr(
+                    "Sign out on the website, run `digi auth login` again, or import by hand: digi auth login --paste"
+                ),
             )
     raise LoginCancelled()  # pragma: no cover - _ticks raises first

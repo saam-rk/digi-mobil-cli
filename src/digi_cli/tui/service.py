@@ -22,6 +22,7 @@ from digi_cli import session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
 from digi_cli.errors import Blocked, DigiError, NotFound, UsageError
+from digi_cli.i18n import tr
 from digi_cli.models import (
     Account,
     Contract,
@@ -43,6 +44,7 @@ from digi_cli.models import (
     parse_services,
     parse_usage,
 )
+from digi_cli.ui import contract_title
 
 T = TypeVar("T")
 
@@ -238,7 +240,7 @@ class DigiService:
         except DigiError as exc:
             if is_fatal(exc):
                 raise
-            warnings.append(f"Account: {exc.message}")
+            warnings.append(tr("Account: {error}", error=exc.message))
         contracts = self.contracts()
         lines = common.all_lines(contracts)
         usages: list[Usage] = []
@@ -248,7 +250,7 @@ class DigiService:
             except DigiError as exc:
                 if is_fatal(exc):
                     raise
-                warnings.append(f"Usage of {ln.msisdn or ln.id}: {exc.message}")
+                warnings.append(tr("Usage of {line}: {error}", line=ln.msisdn or ln.id, error=exc.message))
         bills: list[tuple[Contract, Invoice]] = []
         for ct in [x for x in contracts if not x.is_prepaid]:
             try:
@@ -257,7 +259,9 @@ class DigiService:
                 if is_fatal(exc):
                     raise
                 if not common.is_prepaid_reply(exc):
-                    warnings.append(f"Latest invoice of {ct.title}: {exc.message}")
+                    warnings.append(
+                        tr("Latest invoice of {contract}: {error}", contract=contract_title(ct), error=exc.message)
+                    )
                 continue
             if inv is not None:
                 bills.append((ct, inv))
@@ -290,7 +294,7 @@ class DigiService:
     def download_invoice(self, invoice: Invoice, folder: Path) -> tuple[Path, bool]:
         """Save the PDF in ``folder``. Never overwrites: returns ``(path, already_existed)``."""
         if not invoice.url:
-            raise UsageError("DIGI offers no PDF for that invoice.")
+            raise UsageError(tr("DIGI offers no PDF for that invoice."))
         from digi_cli.commands.invoices import _safe
 
         folder.mkdir(parents=True, exist_ok=True)
@@ -321,7 +325,7 @@ class DigiService:
     def services(self, line: Line) -> list[Service]:
         def fetch(c: DigiClient) -> list[Service]:
             if not line.msisdn:
-                raise NotFound("That line has no associated number.")
+                raise NotFound(tr("That line has no associated number."))
             sources: list[tuple[str, Any]] = [("services", c.services_status(line.msisdn))]
             for key, fn in (("commercialcallsblock", c.commercial_calls_block), ("callsto118", c.calls_118)):
                 try:
@@ -340,7 +344,7 @@ class DigiService:
         value = raw.get("puk") if isinstance(raw, dict) else raw
         value = str(value or "")
         if not value:
-            raise NotFound("DIGI returned no PUK for this line.")
+            raise NotFound(tr("DIGI returned no PUK for this line."))
         return value
 
     # -- fiber and notifications ------------------------------------------------------

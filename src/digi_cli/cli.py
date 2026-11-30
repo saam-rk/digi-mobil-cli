@@ -210,9 +210,12 @@ def root(
             return
         render_banner(output.console())
         output.console().print(
-            "  [muted]App:[/] [digi.accent]digi tui[/]"
-            "   [muted]Commands:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
-            "   [muted]Help:[/] [digi.accent]digi -h[/]\n"
+            tr(
+                "  [muted]App:[/] [digi.accent]digi tui[/]"
+                "   [muted]Commands:[/] [digi.accent]digi auth login[/] [muted]→[/] [digi.accent]digi home[/]"
+                "   [muted]Help:[/] [digi.accent]digi -h[/]"
+            )
+            + "\n"
         )
 
 

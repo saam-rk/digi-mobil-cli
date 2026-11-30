@@ -22,6 +22,7 @@ from urllib.parse import unquote
 
 from digi_cli import config
 from digi_cli.errors import AuthExpired, DigiError, NotAuthenticated, UsageError
+from digi_cli.i18n import tr
 from digi_cli.redact import mask
 
 SESSION_COOKIE = "midigi"
@@ -142,7 +143,7 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
     """Accept the value of the ``midigi`` cookie, the full ``Cookie`` header or a bare token."""
     text = (text or "").strip()
     if not text:
-        raise UsageError("Nothing was pasted.", hint="Copy the `midigi` cookie from DevTools.")
+        raise UsageError(tr("Nothing was pasted."), hint=tr("Copy the `midigi` cookie from DevTools."))
 
     cookies: dict[str, str] = {}
     payload: dict[str, Any] | None = None
@@ -150,8 +151,8 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
     if _BEARER_TOKEN.fullmatch(text) and not text.startswith("midigi="):
         if not uuid:
             raise UsageError(
-                "You pasted a bare token: the uuid is missing.",
-                hint="Also pass --uuid, or paste the full `midigi` cookie (it includes both).",
+                tr("You pasted a bare token: the uuid is missing."),
+                hint=tr("Also pass --uuid, or paste the full `midigi` cookie (it includes both)."),
             )
         payload = {"token": text, "uuid": uuid}
     elif "midigi=" in text or text.lower().startswith("cookie:") or (";" in text and "=" in text):
@@ -160,16 +161,16 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
         payload = _parse_midigi_value(raw) if raw else None
         if payload is None and not uuid:
             raise UsageError(
-                "The Cookie header does not contain a valid `midigi` cookie.",
-                hint="Make sure to copy it while signed in at midigi.digimobil.es.",
+                tr("The Cookie header does not contain a valid `midigi` cookie."),
+                hint=tr("Make sure to copy it while signed in at midigi.digimobil.es."),
             )
         payload = payload or {"uuid": uuid, "token": ""}
     else:
         payload = _parse_midigi_value(text)
         if payload is None:
             raise UsageError(
-                "Unrecognized pasted format.",
-                hint=(
+                tr("Unrecognized pasted format."),
+                hint=tr(
                     "Paste the full Cookie header (recommended), the value of the `midigi` cookie "
                     "or a token with --uuid."
                 ),
@@ -179,14 +180,18 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
     uid = str(payload.get("uuid") or uuid or "").strip()
     token = payload.get("token") or ""
     if not isinstance(token, str) or (token.strip() and not _BEARER_TOKEN.fullmatch(token.strip())):
-        raise UsageError("The session token is not a valid Bearer value.")
+        raise UsageError(tr("The session token is not a valid Bearer value."))
     token = token.strip()
     if not uid:
-        raise UsageError("The session does not include a `uuid`.", hint="Copy the cookie again while signed in.")
+        raise UsageError(
+            tr("The session does not include a `uuid`."), hint=tr("Copy the cookie again while signed in.")
+        )
     if not token and len(cookies) <= 1:
         raise UsageError(
-            "The session does not include a token.",
-            hint="If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide).",
+            tr("The session does not include a token."),
+            hint=tr(
+                "If you sign in with a fingerprint/biometrics, copy the full Cookie header (option B in the guide)."
+            ),
         )
     session = Session(
         uuid=uid,
@@ -197,7 +202,7 @@ def parse_import(text: str, uuid: str | None = None) -> Session:
     exp = session.expires
     session.expires_at = exp.isoformat() if exp else None
     if session.is_expired:
-        raise AuthExpired("The session you pasted has already expired.")
+        raise AuthExpired(tr("The session you pasted has already expired."))
     return session
 
 
@@ -226,7 +231,7 @@ def _lock(path: Path, timeout: float = 5.0) -> Iterator[None]:
                     lock.unlink()
                     continue
             if time.monotonic() > deadline:
-                raise DigiError("The session is locked by another digi process.") from None
+                raise DigiError(tr("The session is locked by another digi process.")) from None
             time.sleep(0.05)
     try:
         yield
@@ -256,7 +261,7 @@ def load(required: bool = True) -> Session | None:
     if env_token:
         env_uuid = os.environ.get("DIGI_UUID")
         if not env_uuid:
-            raise UsageError("DIGI_TOKEN is set but DIGI_UUID is missing.")
+            raise UsageError(tr("DIGI_TOKEN is set but DIGI_UUID is missing."))
         cookies = parse_cookie_header(os.environ.get("DIGI_COOKIE", ""))
         s = Session(uuid=env_uuid, token=env_token, cookies=cookies, source="env")
         s.expires_at = s.expires.isoformat() if s.expires else None
@@ -271,7 +276,9 @@ def load(required: bool = True) -> Session | None:
         data = json.loads(path.read_text(encoding="utf-8"))
         s = Session(**{k: v for k, v in data.items() if k in Session.__dataclass_fields__})
     except (OSError, json.JSONDecodeError, TypeError) as exc:
-        raise DigiError(f"Could not read the saved session ({path.name}).", hint="Run: digi auth login") from exc
+        raise DigiError(
+            tr("Could not read the saved session ({file}).", file=path.name), hint=tr("Run: digi auth login")
+        ) from exc
     return _check(s, required)
 
 

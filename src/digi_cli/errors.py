@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from digi_cli.i18n import tr
+
 
 class DigiError(Exception):
     """Base error. Each subclass sets ``code`` and ``exit_code``."""
@@ -35,8 +37,9 @@ class NotAuthenticated(DigiError):
     code = "auth_missing"
     exit_code = 3
 
-    def __init__(self, message: str = "No Mi DIGI session has been imported.", **kw: Any):
-        kw.setdefault("hint", "Run: digi auth login")
+    def __init__(self, message: str | None = None, **kw: Any):
+        message = message or tr("No Mi DIGI session has been imported.")
+        kw.setdefault("hint", tr("Run: digi auth login"))
         super().__init__(message, **kw)
 
 
@@ -44,8 +47,9 @@ class AuthExpired(DigiError):
     code = "auth_expired"
     exit_code = 3
 
-    def __init__(self, message: str = "The Mi DIGI session has expired.", **kw: Any):
-        kw.setdefault("hint", "Sign in again on the website and run: digi auth login")
+    def __init__(self, message: str | None = None, **kw: Any):
+        message = message or tr("The Mi DIGI session has expired.")
+        kw.setdefault("hint", tr("Sign in again on the website and run: digi auth login"))
         super().__init__(message, **kw)
 
 
@@ -71,8 +75,10 @@ class ApiChanged(DigiError):
     def __init__(self, message: str, **kw: Any):
         kw.setdefault(
             "hint",
-            "DIGI may have changed its API. Inspect the response with `digi raw` "
-            "and open an issue (without personal data).",
+            tr(
+                "DIGI may have changed its API. Inspect the response with `digi raw` "
+                "and open an issue (without personal data)."
+            ),
         )
         super().__init__(message, **kw)
 
@@ -84,7 +90,9 @@ class Blocked(DigiError):
     def __init__(self, message: str, **kw: Any):
         kw.setdefault(
             "hint",
-            "DIGI blocked or rate-limited the request. The CLI does not retry or try to bypass the protection: "
-            "wait a while and use the website if you need it right now.",
+            tr(
+                "DIGI blocked or rate-limited the request. The CLI does not retry or try to bypass the protection: "
+                "wait a while and use the website if you need it right now."
+            ),
         )
         super().__init__(message, **kw)

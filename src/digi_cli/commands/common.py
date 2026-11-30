@@ -17,7 +17,9 @@ from typer.exceptions import TyperException
 from digi_cli import config, output, session
 from digi_cli.api.client import DigiClient, debug_logger
 from digi_cli.errors import DigiError, NotFound, UsageError
-from digi_cli.models import Contract, Line, parse_contracts, parse_packages
+from digi_cli.i18n import mark, tr
+from digi_cli.models import KIND_LABELS, Contract, Line, parse_contracts, parse_packages
+from digi_cli.ui import contract_title
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -59,9 +61,9 @@ def _fail(exc: DigiError) -> NoReturn:
 def _os_error(exc: OSError) -> DigiError:
     reason = exc.strerror or type(exc).__name__  # the OS's own words, never DIGI's
     if not exc.filename:  # e.g. a closed pipe (`digi … | head`): no path to check
-        return DigiError(f"System error: {reason}.")
-    hint = "Check that the path exists and that you can write to it."
-    return DigiError(f"Could not use «{exc.filename}»: {reason}.", hint=hint)
+        return DigiError(tr("System error: {reason}.", reason=reason))
+    hint = tr("Check that the path exists and that you can write to it.")
+    return DigiError(tr("Could not use «{file}»: {reason}.", file=exc.filename, reason=reason), hint=hint)
 
 
 def _unexpected(exc: Exception) -> DigiError:
@@ -72,8 +74,8 @@ def _unexpected(exc: Exception) -> DigiError:
             print(f'  File "{code.co_filename}", line {line}, in {code.co_name}', file=sys.stderr)
     # The exception text is not shown: it could carry pieces of a DIGI response.
     return DigiError(
-        f"Unexpected error ({type(exc).__name__}).",
-        hint="Run it again with --verbose to see the traceback, and report it without personal data.",
+        tr("Unexpected error ({error}).", error=type(exc).__name__),
+        hint=tr("Run it again with --verbose to see the traceback, and report it without personal data."),
     )
 
 
@@ -115,8 +117,14 @@ def _stale_default(key: str, value: str, problem: str, used: str) -> None:
     """Tell a person (never a script: ``note`` is silent with JSON) that a saved default was not used."""
     # ``note`` prints Rich markup: the saved value and DIGI's names must not be read as tags.
     output.note(
-        f"! The saved {key} «{escape(value)}» {problem}; using {escape(used)}.\n"
-        f"  Change it with `digi config set {key} …` or remove it with `digi config unset {key}`.",
+        tr(
+            "! The saved {key} «{value}» {problem}; using {used}.\n"
+            "  Change it with `digi config set {key} …` or remove it with `digi config unset {key}`.",
+            key=key,
+            value=escape(value),
+            problem=tr(problem),
+            used=escape(used),
+        ),
         "warn",
     )
 
@@ -129,9 +137,9 @@ def saved_line_problem(lines: list[Line]) -> str | None:
     try:
         _find_line(lines, default)
     except NotFound:
-        return "is not in this account"
+        return mark("is not in this account")
     except UsageError:
-        return "matches several lines"
+        return mark("matches several lines")
     return None
 
 
@@ -146,11 +154,14 @@ def select_line(
     ``warn`` is False): only what the person typed is strict.
     """
     pool = [ln for ln in lines if ln.kind in kinds] if kinds else list(lines)
-    kind_txt = "/".join(kinds) if kinds else "any"
+    kind_txt = "/".join(_kind_word(k) for k in kinds) if kinds else tr("any")
     query = (query or "").strip()
     if not query:
         if not pool:
-            raise NotFound(f"There are no {kind_txt} lines in your account.", hint="See your products with: digi lines")
+            raise NotFound(
+                tr("There are no {kind} lines in your account.", kind=kind_txt),
+                hint=tr("See your products with: digi lines"),
+            )
         default = (config.get_setting("default_line") or "").strip()
         if not default:
             return pool[0]
@@ -164,10 +175,21 @@ def select_line(
     found = _find_line(lines, query)
     if not _of_kind(found, kinds):
         raise UsageError(
-            f"«{query}» is the {found.kind} line «{found.title}»; this command needs a {kind_txt} line.",
-            hint="See your products with: digi lines",
+            tr(
+                "«{query}» is the {kind} line «{title}»; this command needs a {needed} line.",
+                query=query,
+                kind=_kind_word(found.kind),
+                title=found.title,
+                needed=kind_txt,
+            ),
+            hint=tr("See your products with: digi lines"),
         )
     return found
+
+
+def _kind_word(kind: str) -> str:
+    """``mobile`` → "mobile" in English, "móvil" in Spanish: the kind as a word inside a sentence."""
+    return tr(KIND_LABELS.get(kind, kind)).lower()
 
 
 def _of_kind(line: Line, kinds: tuple[str, ...]) -> bool:
@@ -198,15 +220,16 @@ def _find_line(lines: list[Line], query: str) -> Line:
     if len(partial) > 1:
         names = ", ".join(ln.alias or ln.product or ln.id for ln in partial[:5])
         raise UsageError(
-            f"«{query}» matches several lines: {names}.", hint="Use the number or the # from `digi lines`."
+            tr("«{query}» matches several lines: {names}.", query=query, names=names),
+            hint=tr("Use the number or the # from `digi lines`."),
         )
-    raise NotFound(f"No line «{query}» found.", hint="List your lines with: digi lines")
+    raise NotFound(tr("No line «{query}» found.", query=query), hint=tr("List your lines with: digi lines"))
 
 
 def _no_invoices_for_prepaid() -> NotFound:
     return NotFound(
-        "Prepaid contracts have no invoices.",
-        hint="See your top-ups with: digi recharges",
+        tr("Prepaid contracts have no invoices."),
+        hint=tr("See your top-ups with: digi recharges"),
     )
 
 
@@ -220,7 +243,7 @@ def select_contract(
     unless ``warn`` is False).
     """
     if not contracts:
-        raise NotFound("There are no contracts in your account.")
+        raise NotFound(tr("There are no contracts in your account."))
     pool = [c for c in contracts if not postpaid or not c.is_prepaid]
     if not pool:
         raise _no_invoices_for_prepaid()
@@ -233,13 +256,13 @@ def select_contract(
     try:
         found = _find_contract(contracts, default, postpaid=False)
     except NotFound:
-        problem = "is not in this account"
+        problem = mark("is not in this account")
     else:
         if not (postpaid and found.is_prepaid):
             return found
-        problem = "is a prepaid contract (no invoices)"
+        problem = mark("is a prepaid contract (no invoices)")
     if warn:
-        _stale_default("default_contract", default, problem, pool[0].title)
+        _stale_default("default_contract", default, problem, contract_title(pool[0]))
     return pool[0]
 
 
@@ -253,7 +276,9 @@ def _find_contract(contracts: list[Contract], query: str, postpaid: bool) -> Con
     if found is None and query.isdigit() and 1 <= int(query) <= len(contracts) and len(query) <= 2:
         found = contracts[int(query) - 1]
     if found is None:
-        raise NotFound(f"No contract «{query}» found.", hint="List your contracts with: digi contracts")
+        raise NotFound(
+            tr("No contract «{query}» found.", query=query), hint=tr("List your contracts with: digi contracts")
+        )
     if postpaid and found.is_prepaid:
         raise _no_invoices_for_prepaid()
     return found

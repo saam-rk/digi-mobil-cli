@@ -14,7 +14,7 @@ from textual.theme import Theme
 from textual.widgets import ContentSwitcher, Footer, OptionList, Static
 from textual.widgets.option_list import Option
 
-from digi_cli import __version__, config, i18n, session
+from digi_cli import __version__, config, i18n, output, session
 from digi_cli.errors import DigiError
 from digi_cli.i18n import tr
 from digi_cli.models import Line
@@ -107,6 +107,8 @@ class DigiApp(App[None]):
 
     def __init__(self, service: DigiService | None = None) -> None:
         super().__init__()
+        # The app is for people: its text follows the chosen language even if the CLI was started in JSON mode.
+        output.STATE.json = False
         self.HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
         # The Rich building blocks of digi_cli.ui use named styles (digi.accent, muted…).
         self.console.push_theme(THEME)

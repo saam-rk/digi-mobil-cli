@@ -32,7 +32,7 @@ from textual.worker import get_current_worker
 from digi_cli import config, i18n, session
 from digi_cli.commands import common
 from digi_cli.errors import DigiError
-from digi_cli.i18n import ntr, tr
+from digi_cli.i18n import ntr, tr, tr_in
 from digi_cli.models import Contract, Invoice, Line, Usage
 from digi_cli.redact import mask
 from digi_cli.theme import BUCKET_GRADIENTS, GRAD_BRAND, GRAD_HERO, GRAD_PRODUCT, PALETTE, gradient_text
@@ -1166,7 +1166,7 @@ class AccountSection(Section):
             if not s.get("logged_in"):
                 state = Text("● " + tr("expired"), style="err")
             elif acc is not None:  # DIGI answered with this session
-                state = Text("● " + tr("active"), style="ok")
+                state = Text("● " + tr_in("session", "active"), style="ok")
             else:  # DIGI could not be asked: say no more than what is saved
                 state = Text.assemble(("● " + tr("saved"), "ok"), (" · " + tr("not confirmed by DIGI"), "muted"))
             source = tr("DIGI_TOKEN environment variable") if d["source"] == "env" else tr("saved on this computer")
@@ -1230,7 +1230,11 @@ class SettingsSection(Section):
             )
             yield Static(Text(tr("Default contract"), style="label"), classes="setting-label")
             yield Select[str](
-                [(tr("Automatic"), AUTO)], value=AUTO, allow_blank=False, id="setting-contract", classes="picker"
+                [(tr_in("contract", "Automatic"), AUTO)],
+                value=AUTO,
+                allow_blank=False,
+                id="setting-contract",
+                classes="picker",
             )
             yield Static(classes="section-body")
 
@@ -1252,6 +1256,7 @@ class SettingsSection(Section):
         return self.service.contracts()
 
     def show(self, contracts: list[Contract]) -> None:
+        self.updated_at = None  # settings are not DIGI data: no "updated at" in the title
         self._show_settings(contracts)
 
     def _failed(self, exc: DigiError) -> None:

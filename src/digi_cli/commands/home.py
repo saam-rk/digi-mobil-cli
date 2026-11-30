@@ -9,8 +9,9 @@ import typer
 from digi_cli import output
 from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, is_prepaid_reply
 from digi_cli.errors import DigiError
+from digi_cli.i18n import tr
 from digi_cli.models import parse_account, parse_invoice, parse_usage
-from digi_cli.ui import render_home
+from digi_cli.ui import contract_title, render_home
 
 
 @guard
@@ -19,14 +20,14 @@ def home(
 ) -> None:
     """Summary: greeting, usage of your mobiles, other products and the latest invoice."""
     data: dict[str, Any] = {"warnings": []}
-    with client() as c, output.working("Preparing your summary…"):
+    with client() as c, output.working(tr("Preparing your summary…")):
         try:
             data["account"] = parse_account(c.user_info())
         except DigiError as exc:
             if exc.exit_code in (3, 8):
                 raise
             data["account"] = None
-            data["warnings"].append(f"account: {exc.message}")
+            data["warnings"].append(tr("account: {error}", error=exc.message))
         contracts = fetch_contracts(c)
         lines = all_lines(contracts)
         data["contracts"] = contracts
@@ -39,7 +40,7 @@ def home(
             except DigiError as exc:
                 if exc.exit_code in (3, 8):
                     raise
-                data["warnings"].append(f"usage of {ln.msisdn or ln.id}: {exc.message}")
+                data["warnings"].append(tr("usage of {line}: {error}", line=ln.msisdn or ln.id, error=exc.message))
         data["usages"] = usages
 
         bills = []
@@ -52,7 +53,9 @@ def home(
                 if exc.exit_code in (3, 8):
                     raise
                 if not is_prepaid_reply(exc):
-                    data["warnings"].append(f"latest invoice of {ct.title}: {exc.message}")
+                    data["warnings"].append(
+                        tr("latest invoice of {contract}: {error}", contract=contract_title(ct), error=exc.message)
+                    )
         data["invoices"] = bills
 
     if output.STATE.json:

@@ -86,9 +86,9 @@ def fmt_time_left(minutes: float) -> str:
     if round(minutes) < 60:
         return tr("{n} min", n=round(minutes))
     if minutes < 1440:
-        value, one, many = minutes / 60, "{n} hour", "{n} hours"
+        value, one, many = minutes / 60, mark("{n} hour"), mark("{n} hours")
     else:
-        value, one, many = minutes / 1440, "{n} day", "{n} days"
+        value, one, many = minutes / 1440, mark("{n} day"), mark("{n} days")
     n = fmt_num(value, 1)
     return tr(one if n == "1" else many, n=n)
 
@@ -720,9 +720,10 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
     acc: Account | None = data.get("account")
     name = acc.name if acc and acc.name else None
     hello = gradient_text(tr("Hello, {name}", name=name) if name else tr("Hello"), GRAD_BRAND)
-    products = ntr("{n} product", "{n} products", len(data["lines"]))
-    contracts = ntr("{n} contract", "{n} contracts", len(data["contracts"]))
-    sub = Text(f"  {products} · {contracts} · {now_hm()}", style="muted")
+    counts = tr(
+        "{products} products · {contracts} contract(s)", products=len(data["lines"]), contracts=len(data["contracts"])
+    )
+    sub = Text(f"  {counts} · {now_hm()}", style="muted")
     console.print(Padding(Group(Text.assemble(hello, sub)), (0, 2, 1, 2)))
 
     usages: list[Usage] = data.get("usages", [])
