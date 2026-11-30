@@ -814,7 +814,7 @@ class LinesSection(Section):
             problem = common.saved_line_problem(lines)
             if problem is not None:
                 summary.append(f" · it {problem}, so the first line of each kind is used", style="warn")
-                summary.append("\n Change it with: digi config unset default_line", style="muted")
+                summary.append("\n Remove it with: digi config unset default_line", style="muted")
         self.body.update(summary if lines else empty_card("There are no lines in this account.", "Lines"))
         hint = Text(" ")
         hint.append(" enter ", style="badge.mobile")
