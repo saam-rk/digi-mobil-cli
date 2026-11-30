@@ -9,50 +9,51 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 
 - Adjust the normalizers with anonymized real responses (risk T8).
 - ~~Usage breakdown (`DATA`/`CALLS`/`SMS`, `NATIONAL`/`ROAMING`).~~ Done: `allowances` in `digi usage`.
-- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). **On hold: a Mi DIGI session
-  ends after about 15 minutes without use** (see below); the design is pending a decision.
+- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). **On hold: a session saved by
+  the CLI lasts 15 minutes from sign-in, and using it does not extend it** (see below).
 - ~~`--format csv` output for invoices.~~ Done: `digi invoices list --format csv` (not yet checked with a real
   postpaid account).
 
 ### Can `watch` keep the session alive? (investigated 2026-11-30)
 
-**Conclusion: the session ends after about 15 minutes without use, and use extends it on DIGI's side. There is
-nothing to call to renew it; the only way to keep it is to keep using it.**
+**Conclusion: for the CLI, a session lasts 15 minutes from sign-in, the life of the `midigi_bearer` cookie. Using it
+does not extend it, and there is nothing to call to renew it. The website seems to outlive those 15 minutes while in
+use, by a mechanism that was not identified.**
 
 What was checked:
 
 - **Cookies.** A session holds three `*.digimobil.es` cookies: `midigi` (uuid and an opaque token), `midigi_bearer`
   (a JWT with `exp − iat` = 15 minutes) and `midigi_device` (a JWT valid for 60 days, which by its name and claims
   seems tied to the device used to sign in). DIGI rejects `midigi` alone. See `AUTHENTICATION.md`.
+- **CLI sessions, with the holder's OK.** Requests to `getUserInfo` 10 and 20 minutes after sign-in, twice:
+  - minute 10 (`midigi_bearer` still valid): `200`, with no `Set-Cookie`;
+  - minute 20, sending the expired `midigi_bearer` as the CLI does: `401`;
+  - minute 20, dropping it as the browser does: `401`, and the answer deletes `midigi_bearer` (`Max-Age=0`).
+
+  The gap between requests was 10 minutes both times, so an idle limit of 15 minutes does not explain the 401: the
+  request at minute 10 did not extend anything. A session left idle for 90 minutes was also rejected.
 - **Idle website (by the account holder).** Signed in, left untouched, reloaded 16 minutes later: signed out.
-- **Website in use.** After more than 15 minutes of use it still loads data. Its requests carry only `midigi`,
-  `midigi_device` and `Authorization: Bearer`, all unchanged: `midigi_bearer` is no longer in the browser and no
-  answer seen carried a `Set-Cookie` that renews anything. So the renewal happens on DIGI's server, on use.
-- **Two sessions.** Signing in with `digi auth login` while the website was open left both working: a new sign-in
-  does not end the older one.
-- **CLI session 90 minutes after sign-in, idle** (three GETs, with the holder's OK): `401` both with and without
-  `midigi_bearer`. Consistent with the idle timeout.
+- **Website in use (by the account holder).** After more than 15 minutes of use it still loaded data, with requests
+  carrying `midigi`, `midigi_device` and `Authorization: Bearer` and no `midigi_bearer`. How it stays signed in was not
+  found: no `Set-Cookie` was seen renewing anything, and only the first and last characters of `midigi` were compared.
+- **Two sessions.** Signing in with `digi auth login` while the website was open left both working.
 - **Mi DIGI's main JavaScript bundle** (`main.*.js`, read once; the 13 chunks it loads on demand were not read): no
   refresh token, renewal or keep-alive call. On any 401 the website signs out (`sessionExpired`).
 - **The CLI** sends the saved `Cookie` header as is and never stores a `Set-Cookie` (checked with a mock transport).
-  Since the website's renewal needs no new cookie, this probably does not matter.
 
-Not confirmed yet: that requests from the CLI extend the session the way the website's do (they carry the same
-cookies and token, so they probably do), and the exact idle limit (between a few and 16 minutes; 15 would match
-`midigi_bearer`).
+Finding out what the website does would take a full capture of its traffic around minute 15 (every request and
+`Set-Cookie`, and whether the token inside `midigi` changes). If it turns out to use a call protected by the anti-bot
+headers, the CLI could not use it anyway (`RISKS.md`, T2).
 
-**Options for `watch`** (to be decided; nothing implemented):
+**Options for `watch`**, given the above (nothing implemented):
 
-1. **Only while the session lives.** Check every N ≥ 15 min and exit with code 3 and a clear "the Mi DIGI session
-   has ended: sign in again with `digi auth login`" on the first 401. With a 15-minute idle limit the session dies
-   between two checks, so in practice it is one check: not worth building.
-2. **Keep the session alive.** Ask every 10 minutes or so, below the idle limit, so the session never sits idle;
-   exit with code 3 on the first 401. It breaks the "≥ 15 min" rule above and keeps a session alive by machine,
-   which DIGI's terms may not allow (`RISKS.md`, L1): the account holder's call. A suspended laptop or a network cut
-   still ends it. Before building it, confirm with the holder's OK that CLI requests extend the session (sign in,
-   then one request every 10 minutes for 30 minutes).
-3. **No loop.** Drop `watch` and offer a one-shot check (`digi usage` with a threshold and an exit code) for
-   scripts, run soon after signing in or from the app while it is open.
+1. **A bounded watch within the session's 15 minutes.** It is of little use: two or three checks at most.
+2. **Keep the session alive.** Not possible with what is known: requests from the CLI do not extend it.
+3. **No loop.** Drop `watch` and offer a one-shot check (`digi usage` with a threshold and an exit code), run soon
+   after signing in or from the app while it is open.
+
+What does help in any case: `digi auth status` could read the expiry of `midigi_bearer` offline and say when the
+session ends, instead of `logged_in: true` with `expires_at: null` (a separate change).
 
 ## 0.3: writes with safeguards (to be decided)
 
