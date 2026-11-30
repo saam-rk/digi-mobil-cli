@@ -671,13 +671,16 @@ def test_an_opaque_token_is_reported_as_saved_and_unchecked(fake, monkeypatch) -
     assert "unknown (DIGI's token does not say)" in r.stdout and "digi auth status --check" in r.stdout
 
 
-def test_doctor_warns_about_a_session_that_ends_within_hours(fake, monkeypatch) -> None:
+def test_doctor_warns_only_when_the_session_is_about_to_end(fake, monkeypatch) -> None:
     from conftest import UUID, make_jwt
 
-    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
     monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=3600))
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
-    assert row["status"] == "warn" and row["detail"] == "expires in 1 hour (env)"
+    assert row["status"] == "ok" and row["detail"] == "expires in 1 hour (env)"
+    monkeypatch.setenv("DIGI_TOKEN", make_jwt(exp_in=180))
+    row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
+    assert row["status"] == "warn" and row["detail"] == "expires in 3 min (env)"
 
 
 # -- the session ends with its 15-minute `midigi_bearer` cookie (DIGI's token is opaque) ----------------------
@@ -711,7 +714,7 @@ def test_auth_status_shows_the_minutes_left_from_midigi_bearer(fake, monkeypatch
     r = run("--pretty", "--plain", "auth", "status")
     assert r.exit_code == 0 and "10 min" in r.stdout and "days" not in r.stdout
     row = next(c for c in js(run("--json", "doctor")) if c["name"] == "Session")
-    assert row["status"] == "warn" and row["detail"] == "expires in 10 min (file)"
+    assert row["status"] == "ok" and row["detail"] == "expires in 10 min (file)"  # a fresh 15-minute session is normal
 
 
 def test_an_expired_midigi_bearer_fails_offline_with_exit_3(fake) -> None:

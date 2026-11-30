@@ -8,7 +8,8 @@
   `auth_expired` (exit 3) without contacting DIGI; before, `auth status` said `logged_in: true` with
   `expires_at: null` long after the session had ended. New field `expires_in_minutes`; `auth status`, `auth login`,
   `doctor` and the app show minutes or hours instead of `0.0 days` (the app's sidebar shows the clock time).
-  A session without `midigi_bearer` keeps an unknown expiry.
+  A session without `midigi_bearer` keeps an unknown expiry. `doctor` warns only in the last 5 minutes, since every
+  real session now ends within 15.
 
 - `digi invoices list --format csv` prints the invoices as CSV (header row, comma, UTF-8, `\n` record separators,
   ISO dates, amounts as plain numbers such as `38.50`). Columns: `contract_id`, `id`, `date`, `amount_eur`, `status`,

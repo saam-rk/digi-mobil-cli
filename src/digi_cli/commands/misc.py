@@ -18,6 +18,9 @@ from digi_cli.ui import fmt_time_left, render_banner, render_config, render_doct
 
 config_app = typer.Typer(help="Local settings: default line and contract.", no_args_is_help=True)
 
+# `doctor` warns when the saved session ends within this many minutes (a real session lasts 15).
+SESSION_WARN_MINUTES = 5
+
 
 @guard
 def raw(
@@ -86,7 +89,8 @@ def doctor() -> None:
                 # No JWT to read (opaque token, no `midigi_bearer`): only the Connection check below can tell.
                 add("Session", "ok", f"saved, expiry unknown ({info['source']})")
             else:
-                status = "ok" if minutes > 2 * 1440 else "warn"
+                # A real session lasts 15 minutes: warn only when it is about to end, or every check would warn.
+                status = "ok" if minutes > SESSION_WARN_MINUTES else "warn"
                 add("Session", status, f"expires in {fmt_time_left(minutes)} ({info['source']})")
         private = session.file_is_private(config.session_path())
         if private is False:
