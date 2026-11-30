@@ -84,7 +84,7 @@
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
-        
+
     <g transform="translate(9, 41)" clip-path="url(#terminal-849592239-clip-terminal)">
     <rect fill="#002bff" x="97.6" y="99.1" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#002bff" x="97.6" y="123.5" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#07e4ff" x="97.6" y="147.9" width="85.4" height="24.65" shape-rendering="crispEdges"/><rect fill="#a6dfff" x="97.6" y="172.3" width="48.8" height="24.65" shape-rendering="crispEdges"/><rect fill="#002bff" x="97.6" y="196.7" width="97.6" height="24.65" shape-rendering="crispEdges"/><rect fill="#fff042" x="207.4" y="196.7" width="109.8" height="24.65" shape-rendering="crispEdges"/>
     <g class="terminal-849592239-matrix">

@@ -78,6 +78,13 @@ def freeze_demo_values() -> None:
     sections.downloads_dir = lambda: PurePosixPath("~/Downloads")  # type: ignore[assignment]
 
 
+def save_svg(out_dir: Path, name: str, svg: str) -> None:
+    # Rich/Textual exports include whitespace-only lines; keep generated diffs clean.
+    svg = "\n".join(line.rstrip(" \t") for line in svg.split("\n"))
+    (out_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
+    print(f"✓ docs/assets/{name}.svg")
+
+
 def main() -> None:
     os.environ["DIGI_CONFIG_DIR"] = tempfile.mkdtemp()
     # Opaque, like a real Mi DIGI token (not a JWT): the app shows no expiry, as with a real account.
@@ -123,8 +130,7 @@ def main() -> None:
         output.configure(pretty=True)
         runner.invoke(app, ["--pretty", *args])
         svg = rec.export_svg(title=f"digi {' '.join(args)}", theme=DIGI_TERMINAL)
-        (out_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
-        print(f"✓ docs/assets/{name}.svg")
+        save_svg(out_dir, name, svg)
 
     render_tui(out_dir)
 
@@ -153,17 +159,13 @@ def render_tui(out_dir: Path) -> None:
             for key, name in TUI_SHOTS.items():
                 await pilot.press(key)
                 await settle(app, pilot)
-                save(name, app.export_screenshot(title="digi"))
+                save_svg(out_dir, name, app.export_screenshot(title="digi"))
 
     async def signed_out() -> None:
         app = DigiApp()
         async with app.run_test(size=TUI_LOGIN_SIZE) as pilot:
             await settle(app, pilot)
-            save("tui-login", app.export_screenshot(title="digi"))
-
-    def save(name: str, svg: str) -> None:
-        (out_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
-        print(f"✓ docs/assets/{name}.svg")
+            save_svg(out_dir, "tui-login", app.export_screenshot(title="digi"))
 
     asyncio.run(signed_in())
     # Without a session the app opens on the sign-in screen.

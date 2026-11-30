@@ -69,7 +69,7 @@
             <circle cx="22" cy="0" r="7" fill="#febc2e"/>
             <circle cx="44" cy="0" r="7" fill="#28c840"/>
             </g>
-        
+
     <g transform="translate(9, 41)" clip-path="url(#terminal-1658171845-clip-terminal)">
     <rect fill="#fc6567" x="24.4" y="1.5" width="292.8" height="24.65" shape-rendering="crispEdges"/>
     <g class="terminal-1658171845-matrix">
