@@ -11,7 +11,7 @@ from rich.text import Text
 from digi_cli import output
 from digi_cli.commands.common import client, fetch_contracts, guard, select_contract
 from digi_cli.errors import NotFound, UsageError
-from digi_cli.models import parse_estimated, parse_invoice, parse_invoices
+from digi_cli.models import Invoice, parse_estimated, parse_invoice, parse_invoices
 from digi_cli.ui import render_estimated, render_invoice, render_invoices
 
 app = typer.Typer(help="Invoices: list, latest, next (estimated) and download the PDF.", no_args_is_help=True)
@@ -25,14 +25,41 @@ def list_(
     contract: str = CONTRACT_OPT,
     limit: int = typer.Option(24, "--limit", "-n", min=1, help="How many invoices to show."),
     status: str = typer.Option(None, "--status", help="Filter: paid, unpaid, partiallyPayed."),
+    fmt: str = typer.Option(
+        "auto", "--format", help="auto (pretty in a terminal, JSON otherwise) or csv (beats --json/--pretty)."
+    ),
 ) -> None:
     """Invoice history of the contract."""
+    fmt = fmt.strip().lower()
+    if fmt not in FORMATS:
+        raise UsageError(f"Unknown format «{fmt}».", hint="Use --format csv, or leave it out (JSON is --json).")
     with client() as c, output.working():
         ct = select_contract(fetch_contracts(c), contract, postpaid=True)
         items = parse_invoices(c.invoices(ct.id))
     if status:
         items = [i for i in items if (i.status or "").lower() == status.lower()]
+    if fmt == "csv":
+        output.print_csv(CSV_COLUMNS, (_csv_row(ct.id, inv) for inv in items[:limit]))
+        return
     output.emit({"contract": ct, "invoices": items[:limit]}, render_invoices)
+
+
+FORMATS = ("auto", "csv")
+# Stable order: new columns are only ever appended. The names are those of the JSON Invoice (docs/JSON.md).
+CSV_COLUMNS = ("contract_id", "id", "date", "amount_eur", "status", "status_label", "has_pdf")
+
+
+def _csv_row(contract_id: str | None, inv: Invoice) -> list[str]:
+    amount = "" if inv.amount_eur is None else f"{inv.amount_eur:.2f}"
+    return [
+        contract_id or "",
+        inv.id or "",
+        inv.date or "",
+        amount,
+        inv.status or "",
+        inv.status_label if inv.status else "",
+        "true" if inv.has_pdf else "false",
+    ]
 
 
 @app.command("last")

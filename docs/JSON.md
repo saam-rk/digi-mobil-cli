@@ -229,6 +229,10 @@ points to a product of another kind fails with exit 2: `digi usage 3` on a fiber
 | `contract` | Contract | The contract queried: the configured `default_contract` if it is a postpaid contract of the account, otherwise the first postpaid one |
 | `invoices` | [Invoice] | Newest first. `--status unpaid` keeps the pending ones |
 
+With `--format csv` the command prints CSV instead of JSON, also when stdout is not a terminal. Its columns reuse
+the Invoice field names (`contract_id`, then `id`, `date`, `amount_eur`, `status`, `status_label`, `has_pdf`); see
+*Invoices as CSV* in `COMMANDS.md`.
+
 ### `digi invoices last` → object
 
 | Field | Type | Meaning |
