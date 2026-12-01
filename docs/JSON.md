@@ -314,12 +314,13 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 ### `digi auth status` → object
 
 Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
-The expiry comes from the session's `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in),
-or from the token when it is a JWT.
+The expiry comes from the session's `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in
+or after its last renewal), or from the token when it is a JWT. Commands that ask DIGI for a mobile line's details
+or services (`usage`, `services`, `home`, `auth refresh`) renew it and save the new expiry.
 A successful offline check does not prove DIGI will accept the token or cookies.
 
 `--check` makes one request to DIGI when there is a session that has not expired. A session known to have expired
-is not sent: DIGI rejects it and using a session does not extend it. If DIGI rejects the session, the
+is not sent: DIGI rejects it. `--check` asks `getUserInfo`, which does not renew the session. If DIGI rejects the session, the
 answer stays on stdout (`logged_in: false`, `verified: false`, exit 3). If DIGI cannot be asked (network, block,
 outage), stdout is empty and stderr carries that error with its own exit code: it says nothing about the session.
 
@@ -348,8 +349,9 @@ fails.
 | Command | Output |
 |---------|--------|
 | `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI), `method` (`browser`: signed in through the sign-in window; `paste`: pasted or piped) and `saved_to` (local session path). In a terminal, `auth login` writes its consent question to stderr before any result |
+| `digi auth refresh` | Session fields from `auth status` with the new expiry, plus `verified` (true: DIGI answered) and `renewed` (true). If DIGI answers but does not renew the session, it fails with `error` (exit 1); an expired session fails with `auth_expired` (exit 3), and a session from `DIGI_TOKEN` with `usage` (exit 2, nothing asked) |
 | `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
-| `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract", "language"}, "path"}` (`language`: `en`, `es` or null) |
+| `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract", "language", "keep_alive_minutes"}, "path"}` (`language`: `en`, `es` or null; `keep_alive_minutes`: minutes as a string from `"0"` to `"1440"`, or null for the app's default of 60) |
 | `digi version` | `{"name", "version", "official", "python"}` |
 | `digi` (no command) | `{"name", "version", "help"}` |
 | `digi theme` | The palette: `{"<color name>": "#rrggbb"}` |

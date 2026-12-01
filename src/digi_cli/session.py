@@ -13,7 +13,7 @@ import re
 import stat
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +27,10 @@ from digi_cli.redact import mask
 
 SESSION_COOKIE = "midigi"
 # A 15-minute JWT set at sign-in. DIGI's token is opaque, so this cookie's `exp` is when the session ends.
+# Some answers (the detail of a mobile line, its services) send a new one: keeping it extends the session.
 BEARER_COOKIE = "midigi_bearer"
+DEVICE_COOKIE = "midigi_device"
+RENEWED_COOKIES = (BEARER_COOKIE, DEVICE_COOKIE)
 _BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 
@@ -65,6 +68,30 @@ class Session:
     def seconds_left(self) -> float | None:
         exp = self.expires
         return None if exp is None else (exp - datetime.now(timezone.utc)).total_seconds()
+
+    def renew(self, cookies: Mapping[str, str]) -> bool:
+        """Take the ``midigi_bearer`` / ``midigi_device`` cookies DIGI sent back. Returns True if any was taken.
+
+        Only a JWT for this ``uuid`` that ends later than the one held is taken: an older value (another process
+        renewed first) or the empty cookie of a 401 never replaces a good one.
+        """
+        changed = False
+        for name in RENEWED_COOKIES:
+            value = (cookies.get(name) or "").strip()
+            new_exp = jwt_expiry(value)
+            if new_exp is None or new_exp <= datetime.now(timezone.utc):
+                continue
+            owner = jwt_claims(value).get("uuid")
+            if owner is None or str(owner) != self.uuid:
+                continue
+            old_exp = jwt_expiry(self.cookies.get(name, ""))
+            if old_exp is not None and new_exp <= old_exp:
+                continue
+            self.cookies[name] = value
+            changed = True
+            if name == BEARER_COOKIE and jwt_expiry(self.token) is None:
+                self.expires_at = new_exp.isoformat()
+        return changed
 
     def cookie_header(self) -> str:
         return "; ".join(f"{k}={v}" for k, v in self.cookies.items())
@@ -242,17 +269,49 @@ def _lock(path: Path, timeout: float = 5.0) -> Iterator[None]:
 
 def save(session: Session) -> Path:
     path = config.session_path()
+    with _lock(path):
+        _write(path, session)
+    return path
+
+
+def save_renewal(session: Session) -> bool:
+    """Write the cookies DIGI renewed into ``session.json``. Returns True if the file changed.
+
+    Only if the file still holds this same session (same ``uuid`` and token): a newer sign-in made meanwhile is
+    kept, a deleted file (``digi auth logout``) is not created again, and a session from ``DIGI_TOKEN`` is never
+    written to disk.
+    """
+    if session.source != "file":
+        return False
+    path = config.session_path()
+    with _lock(path):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        if not isinstance(data, dict) or data.get("uuid") != session.uuid or (data.get("token") or "") != session.token:
+            return False
+        try:
+            stored = Session(**{k: v for k, v in data.items() if k in Session.__dataclass_fields__})
+        except TypeError:
+            return False
+        if not stored.renew(session.cookies):
+            return False
+        _write(path, stored)
+    return True
+
+
+def _write(path: Path, session: Session) -> None:
+    """Call with the lock held."""
     data = asdict(session)
     data.pop("source", None)
-    with _lock(path):
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
-        if sys.platform != "win32":
-            os.chmod(path, 0o600)
-    return path
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+    if sys.platform != "win32":
+        os.chmod(path, 0o600)
 
 
 def load(required: bool = True) -> Session | None:
@@ -290,10 +349,13 @@ def _check(s: Session, required: bool) -> Session:
 
 def delete() -> bool:
     path = config.session_path()
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+    # Serialize logout with save_renewal so a response in flight cannot recreate the file.
+    with _lock(path):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
+    return True
 
 
 def file_is_private(path: Path) -> bool | None:

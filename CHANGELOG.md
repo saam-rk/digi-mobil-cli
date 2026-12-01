@@ -2,6 +2,14 @@
 
 ## Unreleased (experiment)
 
+- Sessions no longer end 15 minutes after sign-in. Some Mi DIGI answers (a mobile line's details and services) come
+  with a new `midigi_bearer`, 15 more minutes; the website keeps it and the CLI used to throw it away. The client
+  now keeps a renewed `midigi_bearer` / `midigi_device` and saves it with the new expiry, so `digi usage`, `home`
+  and `services` extend the session. New `digi auth refresh` renews it on demand. The app renews it shortly before
+  it ends while you use it, until `keep_alive_minutes` without a key press or a click (60 by default, `0` turns it
+  off; Settings → *Keep the session alive*). Checked on a prepaid line for 35 minutes; not yet on a postpaid one.
+  Sessions from `DIGI_TOKEN` are renewed in memory only.
+
 - Before going public. Issue forms for bugs (version, system, terminal, account type and `digi doctor`, with the
   user name removed), features and anonymized postpaid invoice responses; blank issues are off and vulnerabilities
   point to `SECURITY.md`. CI pins `actions/checkout` and `astral-sh/setup-uv` by commit SHA, Dependabot updates

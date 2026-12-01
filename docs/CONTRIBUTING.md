@@ -73,7 +73,7 @@ and key fields (ids, dates, amounts, buckets, allowances) must not come back emp
 skipped unless you set `DIGI_LIVE=1`; CI never runs them (they are also skipped when `CI` is set).
 
 ```bash
-uv run digi auth login                       # sessions last 15 minutes: sign in right before
+uv run digi auth login                       # sessions last 15 minutes unless renewed: sign in right before
 DIGI_LIVE=1 uv run pytest -m live -rs        # macOS/Linux
 ```
 

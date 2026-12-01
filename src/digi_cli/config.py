@@ -22,7 +22,11 @@ SETTINGS_KEYS = {
     "default_line": "Default line (number, alias or ID) for usage/services/puk…",
     "default_contract": "Default contract (ID, number or alias) for invoices…",
     "language": "Language of the output for people: en (English, the default) or es (Spanish). JSON stays English.",
+    "keep_alive_minutes": "The app keeps the session alive until this many minutes without a key press (0: never).",
 }
+
+KEEP_ALIVE_DEFAULT = 60
+KEEP_ALIVE_MAX = 24 * 60
 
 
 def config_dir(create: bool = True) -> Path:
@@ -79,3 +83,19 @@ def save_settings(settings: dict[str, Any]) -> None:
 
 def get_setting(key: str) -> Any:
     return load_settings().get(key)
+
+
+def parse_keep_alive(value: Any) -> int | None:
+    """Minutes as an integer from 0 to 1440, or None if ``value`` is not one."""
+    try:
+        minutes = int(str(value).strip())
+    except ValueError:
+        return None
+    return minutes if 0 <= minutes <= KEEP_ALIVE_MAX else None
+
+
+def keep_alive_minutes() -> int:
+    """How long the app keeps renewing the session after the last key press (``keep_alive_minutes``)."""
+    saved = get_setting("keep_alive_minutes")
+    minutes = parse_keep_alive(saved) if saved is not None else None
+    return KEEP_ALIVE_DEFAULT if minutes is None else minutes

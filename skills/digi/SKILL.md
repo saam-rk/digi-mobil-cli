@@ -94,6 +94,9 @@ digimobil-cli folder; do not try to install it yourself.
   ask the user to paste a cookie or token into the chat. Signing in is something the user does in a terminal:
   `digi auth login` asks *them* for consent and opens a sign-in window. Only the person at that terminal can give
   that consent; an agent never answers the question or works around it.
+- A session lasts 15 minutes and commands that read a mobile line (`usage`, `home`, `services`) renew it as they
+  go. Do not run `digi auth refresh` in a loop, on a schedule or just to keep the session open unless the user
+  asks for it: it keeps their session usable for longer, which is their call.
 - Do not use `--reveal`, `--raw` or `digi raw` unless the user explicitly asks. `--reveal` shows the full DNI or
   PUK. `--raw` and `digi raw` return DIGI's original responses for debugging: secrets are `«redacted»`, but
   names, phone numbers, addresses and other identifying data can remain. Do not share a raw dump as anonymized.

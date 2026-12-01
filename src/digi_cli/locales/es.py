@@ -124,6 +124,12 @@ MESSAGES: dict[str, str] = {
         "ninguna ventana del navegador. Inicia sesión en Mi DIGI en otro dispositivo y pega la sesión."
     ),
     "Checking the session with DIGI…": "Comprobando la sesión con DIGI…",
+    "Renewing the session with DIGI…": "Renovando la sesión con DIGI…",
+    "DIGI did not renew the session.": "DIGI no ha renovado la sesión.",
+    "DIGI renewed the session, but the renewal could not be saved.": (
+        "DIGI ha renovado la sesión, pero no se ha podido guardar la renovación."
+    ),
+    "It ends at {time}.": "Termina a las {time}.",
     "Session imported": "Sesión importada",
     "hello, {name}": "hola, {name}",
     "Expires in {time}": "Caduca en {time}",
@@ -242,6 +248,10 @@ MESSAGES: dict[str, str] = {
     ),
     "Available: {keys}": "Disponibles: {keys}",
     "Unknown language: {value}": "Idioma desconocido: {value}",
+    "keep_alive_minutes must be a whole number of minutes from 0 to {max}.": (
+        "keep_alive_minutes tiene que ser un número entero de minutos entre 0 y {max}."
+    ),
+    "0 turns it off. Without it, the app uses {default}.": "0 lo desactiva. Si no lo pones, la app usa {default}.",
     # -- errors.py ------------------------------------------------------------------------------------------------
     "No Mi DIGI session has been imported.": "No se ha importado ninguna sesión de Mi DIGI.",
     "Run: digi auth login": "Ejecuta: digi auth login",
@@ -487,8 +497,14 @@ MESSAGES: dict[str, str] = {
     "Move and open in the menu, the tables and the lists": "Moverse y abrir en el menú, las tablas y las listas",
     "Move between the menu and the content": "Pasar del menú al contenido y al revés",
     "Back to the menu": "Volver al menú",
-    "Refresh: ask DIGI again (nothing refreshes by itself)": (
-        "Actualizar: preguntar de nuevo a DIGI (nada se actualiza solo)"
+    "Refresh: ask DIGI again (the data does not refresh by itself)": (
+        "Actualizar: preguntar de nuevo a DIGI (los datos no se actualizan solos)"
+    ),
+    "The session comes from DIGI_TOKEN: a renewal would not be saved anywhere.": (
+        "La sesión viene de DIGI_TOKEN: una renovación no se guardaría en ningún sitio."
+    ),
+    "Renew it where DIGI_TOKEN comes from, or sign in with digi auth login.": (
+        "Renuévala donde se genera DIGI_TOKEN, o inicia sesión con digi auth login."
     ),
     "Invoices: download the PDF / open the last one": "Facturas: descargar el PDF / abrir el último",
     "Services & PUK: show or hide the PUK": "Servicios y PUK: mostrar u ocultar el PUK",
@@ -651,6 +667,16 @@ MESSAGES: dict[str, str] = {
     "contract|Automatic": "Automático",
     "Language · Idioma": "Idioma · Language",
     "Default contract": "Contrato por defecto",
+    "Keep the session alive": "Mantener la sesión abierta",
+    "Off: the session ends 15 minutes after its last renewal": (
+        "Desactivado: la sesión termina 15 minutos después de su última renovación"
+    ),
+    "default": "por defecto",
+    "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
+    "about every 10 minutes), until this long without a key press or a click.": (
+        "Mientras la app está abierta, renueva tu sesión de Mi DIGI poco antes de que termine (una petición "
+        "cada 10 minutos, más o menos), hasta que pase este tiempo sin pulsar una tecla ni hacer clic."
+    ),
     "Automatic: the first line of each kind": "Automática: la primera línea de cada tipo",
     "Automatic: the first contract": "Automático: el primer contrato",
     "The app and the digi commands speak this language. JSON output is always in English.": (
@@ -664,6 +690,7 @@ MESSAGES: dict[str, str] = {
     "Saved on this computer, in {folder}": "Se guarda en este ordenador, en {folder}",
     "Also from the terminal: digi config set language es": "También desde la terminal: digi config set language es",
     "Saved. The digi commands use it too.": "Guardado. Los comandos digi también lo usan.",
+    "Saved.": "Guardado.",
     # -- tui/service.py -------------------------------------------------------------------------------------------
     "Account: {error}": "Cuenta: {error}",
     "Usage of {line}: {error}": "Consumo de {line}: {error}",
@@ -838,6 +865,14 @@ MESSAGES: dict[str, str] = {
     "Also ask DIGI whether it accepts the session (one request).": (
         "Pregunta también a DIGI si acepta la sesión (una petición)."
     ),
+    "Make the session last 15 more minutes: asks DIGI for a mobile line's details, which renews it.\n\n"
+    "Two to four requests. A session that has already expired cannot be renewed (exit 3: sign in again). If DIGI\n"
+    "answers but does not renew it, it fails with exit 1 and the session keeps its expiry.": (
+        "Alarga la sesión 15 minutos más: pide a DIGI el detalle de una línea móvil, lo que la renueva.\n\n"
+        "De dos a cuatro peticiones. Una sesión que ya ha caducado no se puede renovar (sale con 3: vuelve a\n"
+        "iniciar sesión). Si DIGI responde pero no la renueva, falla con 1 y la sesión mantiene su caducidad."
+    ),
+    "Mobile line to ask about (number, alias, ID or #).": "Línea móvil por la que preguntar (número, alias, ID o #).",
     "Delete the session saved on this machine.": "Borra la sesión guardada en este equipo.",
     "Data you have left: plan, rollover and extra, billing period and out-of-plan spending.": (
         "Los datos que te quedan: tarifa, acumulados y extra, periodo de facturación y gasto fuera de tarifa."
@@ -897,7 +932,9 @@ MESSAGES: dict[str, str] = {
     "Set a setting, e.g.: digi config set default_line 612345678 · digi config set language es": (
         "Cambia un ajuste, p. ej.: digi config set default_line 612345678 · digi config set language es"
     ),
-    "default_line | default_contract | language": "default_line | default_contract | language",
+    "default_line | default_contract | language | keep_alive_minutes": (
+        "default_line | default_contract | language | keep_alive_minutes"
+    ),
     "Remove a setting.": "Quita un ajuste.",
     "Show the palette and the visual components.": "Muestra la paleta y los componentes visuales.",
     "CLI version.": "Versión de la CLI.",

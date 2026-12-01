@@ -120,8 +120,9 @@ It waits for you to paste the session.
 > The token is **not a JWT**. In the `midigi` cookie it is a 40-character hexadecimal string, and the website
 > sends that same kind of value as `Authorization: Bearer <token>`. The CLI treats it as an opaque value.
 > The expiry is read instead from the `midigi_bearer` cookie, a JWT whose `exp` ends the session 15 minutes after
-> sign-in (see *How long the session lasts*). If you import only the opaque token or its `midigi` cookie, the
-> expiry is unknown: the first `401` will tell you to sign in again.
+> sign-in or after its last renewal (see *How long the session lasts*). If you import only the opaque token or its
+> `midigi` cookie, the expiry is unknown and the session is never renewed: the first `401` will tell you to sign
+> in again.
 
 Other ways:
 
@@ -140,29 +141,52 @@ The CLI accepts any of these formats and works out which one it is:
 
 ## How long the session lasts
 
-Observed on a real account (2026-11-30). The saved cookies were read offline, with no request to DIGI:
+Observed on a real prepaid account (2026-11-30 and 2026-12-01):
 
 | Cookie | What it is | Lifetime |
 |--------|------------|----------|
 | `midigi` | URL-encoded JSON with `uuid` and the opaque `token` | The cookie lasts about 24 days, but alone it gets a 401 |
-| `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), probably `httpOnly` | 15 minutes from sign-in |
-| `midigi_device` | JWT that seems to identify the device used to sign in (claims `uuid`, `code`, `iat`, `exp`) | 60 days |
+| `midigi_bearer` | JWT (claims `uuid`, `deviceId`, `roles`, `iat`, `exp`), `httpOnly` | 15 minutes from sign-in or from its last renewal |
+| `midigi_device` | JWT that seems to identify the device used to sign in (claims `uuid`, `code`, `iat`, `exp`) | 60 days, renewed together with `midigi_bearer` |
 
-**The CLI tests are consistent with a 15-minute session**, the lifetime of `midigi_bearer`. A request at minute 10
-was accepted, and one at minute 20 was rejected whether or not the expired `midigi_bearer` was sent. The website
-seemed to stay signed in past 15 minutes during use (its requests then carried no `midigi_bearer`), by a mechanism
-that was not identified. An idle tab was signed out. A new sign-in did not end an older session.
+**A session ends when its `midigi_bearer` expires, and some answers renew it.** The detail of a mobile line
+(`/prepaid-mobiles/{id}`) and its services (`/getPackageServicesStatus`) come with a `Set-Cookie` carrying a new
+`midigi_bearer` (15 more minutes) and a new `midigi_device`. The website keeps them, and that is how it stays
+signed in while you use it. The token in `Authorization` and the `midigi` cookie never change.
+
+What was checked:
+
+- Sending back the renewed cookies, a CLI session called `/prepaid-mobiles/{id}` every 5 minutes and was still
+  accepted 35 minutes after sign-in (the test stopped there: no upper limit was found).
+- Without them, the session was rejected at minute 16, even with a request to `getUserInfo` every 2 minutes and
+  browser-like headers: `getUserInfo`, the top-ups, contracts and notifications never renew it.
+- A traffic capture of the website (by the account holder) showed the renewal on those two endpoints and on
+  `/getContractPackagesDescription`, on every call.
+- Mi DIGI's JavaScript has no refresh token, renewal call or inactivity timer: the renewal is the server's.
+
+What the CLI does with it:
+
+- Every answer that brings a later `midigi_bearer` or `midigi_device` for the same `uuid` is kept: the next
+  requests send it, and the saved session (`session.json`) gets it with its new `expires_at`. Any other
+  `Set-Cookie` is ignored, as is the empty `midigi_bearer` of a `401`. The file is only updated if it still holds
+  that same session: a newer sign-in or a `digi auth logout` made meanwhile wins.
+- So `digi usage`, `digi home` and `digi services`, which ask for a mobile line's details or services, extend the
+  session by 15 minutes. `digi auth refresh` does it on demand (two to four requests).
+- **The app** renews it by itself shortly before it ends (one request about every 10 minutes), while you use it:
+  it stops after `keep_alive_minutes` without a key press or a click (60 by default; Settings → *Keep the session
+  alive*, or `digi config set keep_alive_minutes 120`; `0` turns it off). After that, the session ends 15 minutes
+  after its last renewal, as on the website.
+- A session from `DIGI_TOKEN` is renewed only in memory, for that run: it is never written anywhere, and
+  `digi auth refresh` refuses it (exit 2) instead of renewing something nobody will use again.
 
 Known limits:
 
+- **Only checked with a prepaid line.** Whether `/postpaid-mobiles/{id}` renews the session too is not known;
+  `digi auth refresh` and the app then also try the line's services, and say so if DIGI did not renew it.
+- An account without mobile lines (only fiber or TV) has nothing the CLI calls that renews the session.
 - `digi auth status` reads the expiry from `midigi_bearer` offline and says when the session ends (`expires_at`,
-  `expires_in_minutes`). After that, commands that need the session fail with `auth_expired` without asking DIGI.
-- Mi DIGI's main JavaScript bundle has no refresh token, renewal call or inactivity timer: on a 401 the website
-  signs out.
-- The CLI never stores a `Set-Cookie` from DIGI: it keeps sending the cookies it saved at sign-in.
-
-So run what you need within 15 minutes of signing in. That is also why `digi watch usage` was dropped
-(`ROADMAP.md`, 0.2).
+  `expires_in_minutes`). After that, commands that need the session fail with `auth_expired` without asking DIGI:
+  an expired `midigi_bearer` is rejected and cannot be renewed.
 
 ## On a server or over SSH (no desktop)
 
@@ -232,7 +256,7 @@ Writing is atomic (temporary file and `rename`) and protected by a lock file.
 |----------|-----|
 | `DIGI_TOKEN` | session token (opaque or JWT); it takes priority over the file |
 | `DIGI_UUID` | user uuid (required together with `DIGI_TOKEN`) |
-| `DIGI_COOKIE` | `Cookie` header. Optional in theory, but DIGI usually rejects the token without the cookies |
+| `DIGI_COOKIE` | `Cookie` header. Optional in theory, but DIGI usually rejects the token without the cookies. A renewed `midigi_bearer` is used for the rest of that run only |
 | `DIGI_CONFIG_DIR` | a different configuration directory |
 | `DIGI_BROWSER` | Chromium-based browser (path or command) for the sign-in window of `digi auth login` |
 
@@ -241,6 +265,7 @@ Writing is atomic (temporary file and `rename`) and protected by a lock file.
 ```bash
 digi auth status     # offline: masked uuid and token, and when the session expires
 digi auth status --check   # also asks DIGI whether it still accepts the session (one request)
+digi auth refresh    # renews it: 15 more minutes (two to four requests)
 digi auth logout     # deletes session.json
 ```
 
@@ -248,6 +273,7 @@ digi auth logout     # deletes session.json
 minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3), and account
 commands such as `usage` fail with `auth_expired` (exit 3) without contacting DIGI. `--check` skips the request,
 `doctor` reports a failed Session check (exit 1), and `auth logout` still works. If neither source gives an expiry,
-only a request to DIGI (for example, `--check`) can tell whether it still accepts the session.
+only a request to DIGI (for example, `--check`) can tell whether it still accepts the session. `--check` asks
+`getUserInfo`, which does not renew the session; `auth refresh` does.
 
 `logout` **only deletes the local session**. To invalidate the token on the server, sign out from the website.
