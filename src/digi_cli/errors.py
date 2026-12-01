@@ -91,8 +91,7 @@ class Blocked(DigiError):
         kw.setdefault(
             "hint",
             tr(
-                "Wait a while: digi does not retry or try to get around the block. If you need it now, use the "
-                "website."
+                "Wait a while: digi does not retry or try to get around the block. If you need it now, use the website."
             ),
         )
         super().__init__(message, **kw)
