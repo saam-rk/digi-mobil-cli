@@ -387,3 +387,18 @@ def test_the_expiry_shown_is_in_the_future_after_renewal(renewing: Renewing) -> 
     sess = session.load()
     assert sess is not None and sess.expires is not None
     assert (sess.expires - datetime.now(timezone.utc)).total_seconds() > 800
+
+
+def test_the_app_sends_a_renewal_saved_by_another_digi_command(fake: FakeDigi) -> None:
+    from digi_cli.tui.service import DigiService
+
+    saved_session(exp_in=300)
+    service = DigiService()
+    service.account()  # the app's client now holds the bearer of 5 minutes
+    elsewhere = session.load()
+    assert elsewhere is not None
+    newer = bearer(900)
+    elsewhere.renew({"midigi_bearer": newer})
+    session.save_renewal(elsewhere)  # what `digi usage` in another terminal does
+    service.notifications()
+    assert f"midigi_bearer={newer}" in fake.calls[-1].headers["cookie"]

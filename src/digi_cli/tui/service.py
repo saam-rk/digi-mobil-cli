@@ -109,7 +109,20 @@ class DigiService:
                 self._client = DigiClient(
                     sess, transport=transport, min_interval=common.MIN_INTERVAL, on_renew=self._renewed
                 )
+            else:
+                self._adopt_saved_renewal(self._client)
             return self._client
+
+    @staticmethod
+    def _adopt_saved_renewal(client: DigiClient) -> None:
+        """A digi command run meanwhile may have renewed this same session: send its later cookie too."""
+        try:
+            saved = session.load(required=False)
+        except DigiError:
+            return
+        current = client.session
+        if saved is not None and saved.source == "file" and (saved.uuid, saved.token) == (current.uuid, current.token):
+            client.adopt(saved.cookies)
 
     def _renewed(self, sess: session.Session) -> None:
         session.save_renewal(sess)

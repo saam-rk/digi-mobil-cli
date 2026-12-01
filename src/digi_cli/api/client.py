@@ -191,6 +191,13 @@ class DigiClient:
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return self.request("GET", path, params)
 
+    def adopt(self, cookies: dict[str, str]) -> bool:
+        """Send a later ``midigi_bearer`` / ``midigi_device`` from now on (``Session.renew``). True if taken."""
+        if not self.session.renew(cookies):
+            return False
+        self._http.headers["Cookie"] = self.session.cookie_header()
+        return True
+
     def _keep_renewal(self, resp: httpx.Response) -> None:
         """Take a new ``midigi_bearer`` / ``midigi_device`` from a successful answer and send it from now on."""
         if resp.status_code >= 300:
@@ -200,9 +207,8 @@ class DigiClient:
             name, _, rest = raw.partition("=")
             if name.strip() in RENEWED_COOKIES:
                 sent[name.strip()] = rest.split(";", 1)[0].strip()
-        if not sent or not self.session.renew(sent):
+        if not sent or not self.adopt(sent):
             return
-        self._http.headers["Cookie"] = self.session.cookie_header()
         exp = self.session.expires
         self._debug(f"DIGI renewed the session (until {exp.astimezone():%H:%M:%S})" if exp else "DIGI renewed cookies")
         if self._on_renew is not None:
