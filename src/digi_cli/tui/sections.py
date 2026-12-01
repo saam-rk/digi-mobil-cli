@@ -1350,6 +1350,7 @@ class SettingsSection(Section):
                 ),
                 style="warn",
             )
+        note.append("\n" + tr("Also from the terminal: digi config set language es"), style="muted")
         self.query_one("#language-note", Static).update(note)
 
         body = Text()
@@ -1360,7 +1361,6 @@ class SettingsSection(Section):
         elif contracts is None and show_loading:
             body.append(tr("Loading your lines and contracts…") + "\n\n", style="muted")
         body.append(tr("Saved on this computer, in {folder}", folder=config.config_dir()), style="muted")
-        body.append("\n" + tr("Also from the terminal: digi config set language es"), style="muted")
         self.body.update(body)
 
     @staticmethod
