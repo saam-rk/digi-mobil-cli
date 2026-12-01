@@ -55,6 +55,7 @@ class LoginTimeout(DigiError):
 
 class Window(Protocol):
     leftover: Path | None
+    cookies_cleared: bool
 
     def is_open(self) -> bool: ...
 
@@ -181,6 +182,7 @@ def browser_login(
     window_cm = factory(exe, config.WEB_LOGIN_URL)
     window: Window | None = None
     leftover: Path | None = None
+    cookies_cleared = False
     try:
         with window_cm as window:
             try:
@@ -207,12 +209,20 @@ def browser_login(
     finally:
         if window is not None:
             leftover = window.leftover
+            cookies_cleared = window.cookies_cleared
         if leftover is not None:
             # The "warning:" prefix stays in English: the CLI and the app look for it.
-            on_status(
-                "warning: "
-                + tr("could not delete the temporary browser profile, delete it yourself: {path}", path=leftover)
-            )
+            if cookies_cleared:
+                message = tr(
+                    "could not delete the temporary browser profile (an antivirus may be protecting it); its cookies "
+                    "were cleared first, delete it yourself: {path}",
+                    path=leftover,
+                )
+            else:
+                message = tr(
+                    "could not delete the temporary browser profile, delete it yourself: {path}", path=leftover
+                )
+            on_status("warning: " + message)
     return result
 
 

@@ -72,10 +72,17 @@ asks you to paste the session as before. There is no flag to skip the consent qu
 - **DIGI's anti-bot protection decides.** The window is an ordinary browser, not a disguised one. If DIGI's
   captcha or anti-bot rules reject it, the CLI does not try to get around that: finish in your usual browser and
   paste the session instead.
-- **Clean-up.** The temporary profile (`digimobil-cli-login-*` in the system temporary folder) is deleted when the
-  window closes, whatever the outcome; if it cannot be deleted the CLI prints its path on stderr (also with
-  `--json`) and the app shows a notification: delete it yourself, it may hold a live session. A profile left by a
-  crash is deleted on the next run once it is older than two hours.
+- **Clean-up.** Before closing the window, the CLI asks the browser to clear the cookies of the temporary profile.
+  The profile (`digimobil-cli-login-*` in the system temporary folder) is then deleted, whatever the outcome; if
+  it cannot be deleted the CLI prints its path on stderr (also with `--json`) and the app shows a notification:
+  delete it yourself. The warning says when the cookies were cleared first; if they were not (you closed the window
+  yourself, or the browser refused), the profile may hold a live session. A profile left by a crash is deleted on
+  the next run once it is older than two hours.
+- **Antivirus.** Some antivirus programs protect browser profiles from every other program, so the CLI cannot
+  delete the temporary profile (on Windows, access is denied to the files in its `Default` folder, even after a
+  restart). This was seen with ESET Smart Security Premium. The CLI does not try to get around it: add an exclusion
+  for `digimobil-cli-login-*` in the temporary folder, delete the leftovers with the protection paused, or use
+  `digi auth login --paste`.
 - **Edge.** On Windows, Edge is available **only by explicit request** (`DIGI_BROWSER`). Both the CLI and the app
   warn before opening it that a profile containing a live session may remain and you may not be able to delete it.
   Edge may also offer to sign in with your Microsoft account. That is Edge's own sign-in, not your usual profile;

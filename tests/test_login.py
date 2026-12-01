@@ -500,14 +500,38 @@ def test_window_uses_a_throwaway_profile_and_cleans_it_up(monkeypatch: pytest.Mo
         pages.clear()  # the person closed the last tab
         assert not window.is_open()
     assert not profile.exists() and window.leftover is None
+    assert window.cookies_cleared
 
     (args,) = launched
     assert args[-1] == config.WEB_LOGIN_URL
     assert "--remote-debugging-port=0" in args
     assert not [a for a in args if a.startswith(FORBIDDEN_FLAGS)]
-    # The browser is only asked about targets and cookies, and then to close: never a page, script or input.
-    allowed = {"Target.getTargets", "Storage.getCookies", "Browser.close"}
-    assert {m["method"] for m in server.received} <= allowed
+    # The browser is only asked about targets and cookies, to clear them and then to close: never a page, script
+    # or input. The cookies are cleared before the close, while the browser can still do it.
+    allowed = {"Target.getTargets", "Storage.getCookies", "Storage.clearCookies", "Browser.close"}
+    methods = [m["method"] for m in server.received]
+    assert set(methods) <= allowed
+    assert methods[-2:] == ["Storage.clearCookies", "Browser.close"]
+
+
+def test_a_refused_cookie_wipe_is_not_reported_as_done(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(msg: dict[str, Any]) -> dict[str, Any]:
+        if msg["method"] == "Storage.clearCookies":
+            return {"id": msg["id"], "error": {"code": -32601, "message": "not supported"}}
+        return {"id": msg["id"], "result": {}}
+
+    server = FakeDevTools(handler)
+
+    def spawn(args: list[str]) -> FakeProcess:
+        profile = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
+        (profile / "DevToolsActivePort").write_text(f"{server.port}\n{server.path}\n")
+        return FakeProcess()
+
+    monkeypatch.setattr(browser, "_spawn", spawn)
+    with browser.open_window(Path("chrome"), config.WEB_LOGIN_URL) as window:
+        pass
+    assert not window.cookies_cleared
+    assert [m["method"] for m in server.received][-1] == "Browser.close"  # the close still happens
 
 
 def test_window_refuses_anything_but_mi_digi() -> None:
@@ -633,3 +657,16 @@ def test_a_profile_that_could_not_be_deleted_is_reported_whatever_the_outcome() 
     statuses.clear()
     run(Sticky([signed_in_cookies(make_jwt())]), lambda s: "Ana", on_status=statuses.append)
     assert any(s.startswith("warning:") for s in statuses)
+
+
+def test_the_leftover_warning_says_when_the_cookies_were_cleared_first() -> None:
+    class Sticky(FakeWindow):
+        def __exit__(self, *exc: object) -> None:
+            self.leftover = Path("tmp") / "digimobil-cli-login-sticky"
+            self.cookies_cleared = True
+            super().__exit__(*exc)
+
+    statuses: list[str] = []
+    run(Sticky([signed_in_cookies(make_jwt())]), lambda s: "Ana", on_status=statuses.append)
+    (warning,) = [s for s in statuses if s.startswith("warning:")]
+    assert "cookies were cleared" in warning and "digimobil-cli-login-sticky" in warning

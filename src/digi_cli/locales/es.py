@@ -50,7 +50,9 @@ MESSAGES: dict[str, str] = {
         "intenta borrar el perfil temporal. En Windows, Edge puede dejar un perfil con tu sesión activa que no podrás "
         "borrar. Cancela y pega la sesión para evitar ese riesgo."
     ),
-    "deletes the temporary profile.": "borra el perfil temporal.",
+    "clears its cookies and tries to delete the temporary profile.": (
+        "borra sus cookies e intenta borrar el perfil temporal."
+    ),
     "Only Mi DIGI (https://*.digimobil.es) can be opened in the sign-in window.": (
         "En la ventana de inicio de sesión solo se puede abrir Mi DIGI (https://*.digimobil.es)."
     ),
@@ -276,6 +278,11 @@ MESSAGES: dict[str, str] = {
     "Session verified. Closing the sign-in window…": "Sesión verificada. Cerrando la ventana de inicio de sesión…",
     "could not delete the temporary browser profile, delete it yourself: {path}": (
         "no se ha podido borrar el perfil temporal del navegador, bórralo tú: {path}"
+    ),
+    "could not delete the temporary browser profile (an antivirus may be protecting it); its cookies were cleared "
+    "first, delete it yourself: {path}": (
+        "no se ha podido borrar el perfil temporal del navegador (puede que un antivirus lo esté protegiendo); antes "
+        "se han borrado sus cookies, bórralo tú: {path}"
     ),
     "Sign in to Mi DIGI in the {browser} window (2FA and captcha included). This screen continues by itself when "
     "DIGI accepts the session.": (

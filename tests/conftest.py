@@ -166,6 +166,7 @@ class FakeWindow:
         self.open_for = open_for
         self.polls = 0
         self.leftover: Path | None = None
+        self.cookies_cleared = False
         self.opened = threading.Event()
         self.closed = threading.Event()
         self.url: str | None = None

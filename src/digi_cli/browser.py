@@ -8,7 +8,9 @@ What this module does, and nothing else:
   scripts in it, never fills or submits the form and never hides that the browser is being debugged.
 - Reads the cookies of that profile through the DevTools protocol at the *browser* level (``Storage.getCookies``)
   and keeps only the ones of ``*.digimobil.es``.
-- Closes the browser and deletes the temporary profile.
+- Clears the profile's cookies, closes the browser and deletes the temporary profile. The cookies go first because
+  the deletion can fail (an antivirus that guards browser data may refuse it): what stays on disk then holds no
+  session cookie.
 
 The DevTools endpoint listens on ``127.0.0.1`` on a random port while the window is open. Messages may carry cookie
 values, so nothing received from the browser is ever logged or put in an exception message.
@@ -174,7 +176,7 @@ def cleanup_disclosure(executable: Path) -> str:
             "tries to delete the temporary profile. On Windows, Edge may leave a profile containing your live "
             "session that you cannot delete. Cancel and paste instead to avoid this risk."
         )
-    return tr("deletes the temporary profile.")
+    return tr("clears its cookies and tries to delete the temporary profile.")
 
 
 # -- DevTools protocol over a minimal WebSocket ----------------------------------------------------------------
@@ -331,6 +333,7 @@ class BrowserWindow:
         sweep_stale_profiles()
         self.profile = Path(tempfile.mkdtemp(prefix=PROFILE_PREFIX))
         self.leftover: Path | None = None
+        self.cookies_cleared = False  # set by close() once the browser confirmed it
         self._conn: Connection | None = None
         self._seen_page = False
         self._closed = False
@@ -413,6 +416,11 @@ class BrowserWindow:
         with contextlib.suppress(Exception):
             atexit.unregister(self.close)
         if self._conn is not None:
+            # Before closing: if the profile cannot be deleted afterwards, it must not keep the session cookies.
+            # Only possible while the browser runs; a refused call raises WindowClosed and leaves the flag unset.
+            with contextlib.suppress(WindowClosed, OSError):
+                self._conn.call("Storage.clearCookies")
+                self.cookies_cleared = True
             with contextlib.suppress(WindowClosed, OSError):
                 self._conn.call("Browser.close")
             self._conn.close()
