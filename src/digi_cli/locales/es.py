@@ -667,15 +667,16 @@ MESSAGES: dict[str, str] = {
     "contract|Automatic": "Automático",
     "Language · Idioma": "Idioma · Language",
     "Default contract": "Contrato por defecto",
-    "Keep the session alive": "Mantener la sesión abierta",
-    "Off: the session ends 15 minutes after its last renewal": (
-        "Desactivado: la sesión termina 15 minutos después de su última renovación"
-    ),
+    "Keep the session alive while you use the app": "Mantener la sesión abierta mientras uses la app",
+    "Off: it can expire even while you use the app": "Desactivado: puede caducar aunque estés usando la app",
+    "Up to {time} without activity": "Hasta {time} sin actividad",
     "default": "por defecto",
     "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
-    "about every 10 minutes), until this long without a key press or a click.": (
+    "about every 10 minutes), until this long without a key press or a click. After that, the "
+    "session ends within 15 minutes.": (
         "Mientras la app está abierta, renueva tu sesión de Mi DIGI poco antes de que termine (una petición "
-        "cada 10 minutos, más o menos), hasta que pase este tiempo sin pulsar una tecla ni hacer clic."
+        "cada 10 minutos, más o menos), hasta que pase este tiempo sin pulsar una tecla ni hacer clic. Después, "
+        "la sesión termina en menos de 15 minutos."
     ),
     "Automatic: the first line of each kind": "Automática: la primera línea de cada tipo",
     "Automatic: the first contract": "Automático: el primer contrato",
