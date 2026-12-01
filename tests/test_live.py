@@ -11,6 +11,7 @@ requests. A missing or expired session skips them; if DIGI blocks or rate-limits
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass
 from typing import Any, TypeVar
@@ -62,10 +63,18 @@ def live() -> Iterator[DigiClient]:
             pytest.skip(f"the session could not be loaded ({exc.code})")
         assert sess is not None
         client = DigiClient(sess, min_interval=REAL_MIN_INTERVAL)
+    # httpx logs each URL (uuid, line numbers) at INFO and httpcore the headers at DEBUG: keep them out of
+    # `--log-level`/`--log-cli-level` output.
+    quiet = {name: logging.getLogger(name) for name in ("httpx", "httpcore")}
+    levels = {name: logger.level for name, logger in quiet.items()}
+    for logger in quiet.values():
+        logger.setLevel(logging.WARNING)
     try:
         yield client
     finally:
         client.close()
+        for name, logger in quiet.items():
+            logger.setLevel(levels[name])
 
 
 def call(fn: Callable[[], T], what: str) -> T:
