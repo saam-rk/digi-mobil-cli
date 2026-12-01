@@ -50,6 +50,12 @@ def test_parse_date_variants() -> None:
     assert parse_date({"month": "x"}) is None
 
 
+@pytest.mark.parametrize("raw", [10**20, -(10**15), float("nan"), float("inf")])
+def test_parse_date_out_of_range_timestamp_is_none(raw) -> None:
+    # Each OS raises something different (OSError, OverflowError, ValueError): all of them mean "no date".
+    assert parse_date(raw) is None
+
+
 def test_to_gb_units() -> None:
     assert to_gb(512, "MB") == 0.5
     assert to_gb("1,5", "GB") == 1.5

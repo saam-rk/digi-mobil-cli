@@ -103,7 +103,10 @@ def parse_date(v: Any) -> date | None:
             return None
     if isinstance(v, (int, float)):
         ts = v / 1000 if v > 10**11 else v
-        return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        except (OverflowError, OSError, ValueError):  # out of range or NaN: which one depends on the OS
+            return None
     s = str(v).strip()
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y%m%d"):
         try:
