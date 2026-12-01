@@ -1199,7 +1199,7 @@ KEEP_ALIVE_CHOICES = (0, 15, 30, 60, 120, 240, 480)
 
 
 def _keep_alive_label(minutes: int) -> str:
-    # The number is time without a key press, not how long the session lasts: the labels say so.
+    # The number is an inactivity limit, not the session lifetime.
     if minutes == 0:
         return tr("Off: it can expire even while you use the app")
     span = f"{minutes} min" if minutes < 60 or minutes % 60 else f"{minutes // 60} h"
@@ -1270,8 +1270,8 @@ class SettingsSection(Section):
                 Text(
                     tr(
                         "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
-                        "about every 10 minutes), until this long without a key press or a click. After that, the "
-                        "session ends within 15 minutes."
+                        "about every 10 minutes). Renewal stops once you've gone this long without pressing a key, "
+                        "clicking or scrolling. After that, the session ends within 15 minutes."
                     ),
                     style="muted",
                 ),
