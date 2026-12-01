@@ -501,9 +501,7 @@ MESSAGES: dict[str, str] = {
     "Move and open in the menu, the tables and the lists": "Moverse y abrir en el menú, las tablas y las listas",
     "Move between the menu and the content": "Pasar del menú al contenido y al revés",
     "Back to the menu": "Volver al menú",
-    "Refresh: ask DIGI again (the data does not refresh by itself)": (
-        "Actualizar: preguntar de nuevo a DIGI (los datos no se actualizan solos)"
-    ),
+    "Refresh (the data never updates by itself)": "Actualizar (los datos nunca se actualizan solos)",
     "The session comes from DIGI_TOKEN: a renewal would not be saved anywhere.": (
         "La sesión viene de DIGI_TOKEN: una renovación no se guardaría en ningún sitio."
     ),
@@ -518,9 +516,7 @@ MESSAGES: dict[str, str] = {
     "Read-only: the app never changes anything in your DIGI account.": (
         "Solo lectura: la app nunca cambia nada en tu cuenta de DIGI."
     ),
-    "Scripts and agents: every section is also a command, e.g. digi usage --json": (
-        "Scripts y agentes: cada sección es también un comando, p. ej. digi usage --json"
-    ),
+    "Every section is also a command: digi usage --json": "Cada sección es también un comando: digi usage --json",
     "Keyboard": "Teclado",
     "Cancel": "Cancelar",
     "Confirm": "Confirmar",

@@ -347,7 +347,7 @@ HELP_KEYS = [
     ("↑ ↓  enter", i18n.mark("Move and open in the menu, the tables and the lists")),
     ("tab", i18n.mark("Move between the menu and the content")),
     ("esc", i18n.mark("Back to the menu")),
-    ("r", i18n.mark("Refresh: ask DIGI again (the data does not refresh by itself)")),
+    ("r", i18n.mark("Refresh (the data never updates by itself)")),
     ("d / o", i18n.mark("Invoices: download the PDF / open the last one")),
     ("p", i18n.mark("Services & PUK: show or hide the PUK")),
     ("0", i18n.mark("Settings: language, default line and contract")),
@@ -376,7 +376,7 @@ class HelpScreen(ModalScreen[None]):
             keys,
             Text(""),
             Text(tr("Read-only: the app never changes anything in your DIGI account."), style="muted"),
-            Text(tr("Scripts and agents: every section is also a command, e.g. digi usage --json"), style="muted"),
+            Text(tr("Every section is also a command: digi usage --json"), style="muted"),
         )
         with Vertical(id="help-card"):
             yield Static(Text(f" {tr('Keyboard')} ", style="digi.title"), classes="modal-title")
