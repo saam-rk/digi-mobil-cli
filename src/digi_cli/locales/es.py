@@ -669,12 +669,10 @@ MESSAGES: dict[str, str] = {
     "Off: it can expire even while you use the app": "Desactivado: puede caducar aunque estés usando la app",
     "Up to {time} without activity": "Hasta {time} sin actividad",
     "default": "por defecto",
-    "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
-    "about every 10 minutes). Renewal stops once you've gone this long without pressing a key, "
-    "clicking or scrolling. After that, the session ends within 15 minutes.": (
-        "Mientras la app está abierta, renueva tu sesión de Mi DIGI poco antes de que termine (una petición "
-        "cada 10 minutos, más o menos). La renovación se detiene cuando pasa este tiempo sin pulsar una tecla, "
-        "hacer clic ni desplazarte con el ratón. Después, la sesión termina en un máximo de 15 minutos."
+    "The open app renews your session about every 10 minutes, until this long passes without a "
+    "key, click or scroll. Then the session ends within 15 minutes.": (
+        "La app abierta renueva tu sesión cada 10 minutos, más o menos, hasta que pasa este tiempo sin pulsar una "
+        "tecla, hacer clic ni desplazarte. Después, la sesión termina en un máximo de 15 minutos."
     ),
     "Automatic: the first line of each kind": "Automática: la primera línea de cada tipo",
     "Automatic: the first contract": "Automático: el primer contrato",

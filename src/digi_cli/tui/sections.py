@@ -1269,9 +1269,8 @@ class SettingsSection(Section):
             yield Static(
                 Text(
                     tr(
-                        "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
-                        "about every 10 minutes). Renewal stops once you've gone this long without pressing a key, "
-                        "clicking or scrolling. After that, the session ends within 15 minutes."
+                        "The open app renews your session about every 10 minutes, until this long passes without a "
+                        "key, click or scroll. Then the session ends within 15 minutes."
                     ),
                     style="muted",
                 ),
