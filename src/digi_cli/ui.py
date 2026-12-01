@@ -301,7 +301,7 @@ def banner() -> RenderableType:
     side.append("\n")
     side.append_text(gradient_text("mobil · cli", GRAD_HERO) if not STATE.plain else Text("mobil · cli"))
     side.append(f"  v{__version__}\n", style="muted")
-    side.append(tr("Your Mi DIGI in the terminal") + "\n", style="bold")
+    side.append(tr("Mi DIGI in the terminal") + "\n", style="bold")
     side.append(tr("usage · invoices · lines · top-ups") + "\n", style="digi.light")
     side.append(tr("unofficial client"), style="muted italic")
     grid = Table.grid(padding=(0, 3))
