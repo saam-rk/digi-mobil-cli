@@ -100,7 +100,11 @@ def renew_session(c: DigiClient, line: Line) -> bool:
     (seen renewing it on the website) get one try. Nothing is cached: the point is the request itself.
     """
     before = c.session.expires
-    c.mobile_details(line.id, line.is_prepaid)
+    try:
+        c.mobile_details(line.id, line.is_prepaid)
+    except DigiError as exc:
+        if exc.exit_code in (3, 8) or not line.msisdn:  # no session, or DIGI blocked us: stop here
+            raise
     if c.session.expires == before and line.msisdn:
         c.services_status(line.msisdn)
     return c.session.expires != before

@@ -494,8 +494,14 @@ MESSAGES: dict[str, str] = {
     "Move and open in the menu, the tables and the lists": "Moverse y abrir en el menú, las tablas y las listas",
     "Move between the menu and the content": "Pasar del menú al contenido y al revés",
     "Back to the menu": "Volver al menú",
-    "Refresh: ask DIGI again (nothing refreshes by itself)": (
-        "Actualizar: preguntar de nuevo a DIGI (nada se actualiza solo)"
+    "Refresh: ask DIGI again (the data does not refresh by itself)": (
+        "Actualizar: preguntar de nuevo a DIGI (los datos no se actualizan solos)"
+    ),
+    "The session comes from DIGI_TOKEN: a renewal would not be saved anywhere.": (
+        "La sesión viene de DIGI_TOKEN: una renovación no se guardaría en ningún sitio."
+    ),
+    "Renew it where DIGI_TOKEN comes from, or sign in with digi auth login.": (
+        "Renuévala donde se genera DIGI_TOKEN, o inicia sesión con digi auth login."
     ),
     "Invoices: download the PDF / open the last one": "Facturas: descargar el PDF / abrir el último",
     "Services & PUK: show or hide the PUK": "Servicios y PUK: mostrar u ocultar el PUK",

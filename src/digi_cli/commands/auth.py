@@ -251,6 +251,11 @@ def refresh(
     answers but does not renew it, it fails with exit 1 and the session keeps its expiry.
     """
     with common.client() as c, output.working(tr("Renewing the session with DIGI…")):
+        if c.session.source == "env":
+            raise UsageError(
+                tr("The session comes from DIGI_TOKEN: a renewal would not be saved anywhere."),
+                hint=tr("Renew it where DIGI_TOKEN comes from, or sign in with digi auth login."),
+            )
         target = common.select_line(common.all_lines(common.fetch_contracts(c)), line)
         renewed = common.renew_session(c, target)
         sess = c.session

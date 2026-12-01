@@ -225,6 +225,8 @@ class DigiApp(App[None]):
         if exc is not None:
             if exc.exit_code == 3:  # DIGI no longer accepts the session
                 self.require_login(exc)
+            elif exc.exit_code not in (6, 8):  # DIGI's own error: asking every minute would not change it
+                self._renewal_refused = True
             return  # a block is kept by the service; a network error is tried again on the next tick
         if renewed is False:
             self._renewal_refused = True

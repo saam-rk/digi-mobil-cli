@@ -402,3 +402,21 @@ def test_the_app_sends_a_renewal_saved_by_another_digi_command(fake: FakeDigi) -
     session.save_renewal(elsewhere)  # what `digi usage` in another terminal does
     service.notifications()
     assert f"midigi_bearer={newer}" in fake.calls[-1].headers["cookie"]
+
+
+def test_auth_refresh_refuses_a_session_from_the_environment(fake: FakeDigi, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DIGI_TOKEN", OPAQUE)
+    monkeypatch.setenv("DIGI_UUID", UUID)
+    monkeypatch.setenv("DIGI_COOKIE", f"midigi={midigi_cookie(OPAQUE)}; midigi_bearer={bearer(300)}")
+    r = run("--json", "auth", "refresh")
+    assert r.exit_code == 2 and fake.calls == []
+    assert "DIGI_TOKEN" in json.loads(r.stderr)["error"]["message"]
+
+
+def test_auth_refresh_tries_the_services_when_the_line_details_fail(renewing: Renewing, fake: FakeDigi) -> None:
+    saved_session(exp_in=120)
+    for path in MOBILE_DETAILS:
+        fake.overrides[path] = lambda r: httpx.Response(500, json={"_error": {"message": "1000"}})
+    r = run("--json", "auth", "refresh")
+    assert r.exit_code == 0, r.stderr
+    assert SERVICES[0] in fake.paths()

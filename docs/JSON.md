@@ -349,7 +349,7 @@ fails.
 | Command | Output |
 |---------|--------|
 | `digi auth login` / `auth import` | Session fields from `auth status`, plus `verified` (checked with DIGI), `method` (`browser`: signed in through the sign-in window; `paste`: pasted or piped) and `saved_to` (local session path). In a terminal, `auth login` writes its consent question to stderr before any result |
-| `digi auth refresh` | Session fields from `auth status` with the new expiry, plus `verified` (true: DIGI answered) and `renewed` (true). If DIGI answers but does not renew the session, it fails with `error` (exit 1); an expired session fails with `auth_expired` (exit 3) |
+| `digi auth refresh` | Session fields from `auth status` with the new expiry, plus `verified` (true: DIGI answered) and `renewed` (true). If DIGI answers but does not renew the session, it fails with `error` (exit 1); an expired session fails with `auth_expired` (exit 3), and a session from `DIGI_TOKEN` with `usage` (exit 2, nothing asked) |
 | `digi auth logout` | `logged_out` (true), `removed` (whether a saved session was deleted) |
 | `digi config show` / `set` / `unset` | `{"settings": {"default_line", "default_contract", "language", "keep_alive_minutes"}, "path"}` (`language`: `en`, `es` or null; `keep_alive_minutes`: minutes as a string from `"0"` to `"1440"`, or null for the app's default of 60) |
 | `digi version` | `{"name", "version", "official", "python"}` |
