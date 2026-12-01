@@ -271,7 +271,10 @@ def test_blocked_by_digi_shows_the_error_and_does_not_retry(fake, logged_in) -> 
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         assert not isinstance(app.screen, LoginScreen)
-        assert "captcha" in body(app, "home")
+        text = body(app, "home")
+        assert "captcha" in text
+        assert "Wait before trying again" not in text
+        assert "When you have waited, press r to try again." in text
         # Changing section does not keep knocking on DIGI's door…
         before = len(fake.calls)
         await press(app, pilot, "2", "3", "5")

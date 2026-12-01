@@ -264,11 +264,17 @@ def test_raw_blocklist_and_ok(fake, logged_in) -> None:
     assert r.exit_code == 0 and "getUserContracts" in js(r)
 
 
-def test_blocked_by_captcha_exit_8(fake, logged_in) -> None:
+def test_blocked_by_captcha_exit_8(fake, logged_in, monkeypatch) -> None:
     fake.overrides["/v2/getUserContracts"] = lambda r: httpx.Response(400, json={"_error": {"message": 9000}})
     r = run("--json", "lines")
     assert r.exit_code == 8
-    assert json.loads(r.stderr)["error"]["code"] == "blocked"
+    error = json.loads(r.stderr)["error"]
+    assert error["code"] == "blocked"
+    assert "Wait before trying again" in error["hint"]
+    monkeypatch.setenv("DIGI_WIDTH", "120")
+    pretty = run("--pretty", "--plain", "lines")
+    assert pretty.exit_code == 8
+    assert "Wait before trying again" in pretty.stderr
 
 
 def test_expired_server_side_exit_3(fake, logged_in) -> None:

@@ -268,6 +268,11 @@ MESSAGES: dict[str, str] = {
     "digi does not retry or try to get around the block; if you need it now, use the website.": (
         "digi no reintenta ni intenta saltarse el bloqueo; si lo necesitas ya, usa la web."
     ),
+    "digi does not retry or try to get around the block. "
+    "Wait before trying again, or use the website if you need it now.": (
+        "digi no reintenta ni intenta saltarse el bloqueo. Espera antes de volver a intentarlo o, "
+        "si lo necesitas ya, usa la web."
+    ),
     # -- login.py -------------------------------------------------------------------------------------------------
     "Paste the full Cookie header instead: Network → a GET request to midigi-backend-es → Request Headers → cookie.": (
         "Pega mejor la cabecera Cookie completa: Red (Network) → una petición GET a midigi-backend-es → "

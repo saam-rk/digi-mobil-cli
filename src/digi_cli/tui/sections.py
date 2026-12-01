@@ -31,7 +31,7 @@ from textual.worker import get_current_worker
 
 from digi_cli import config, i18n, session
 from digi_cli.commands import common
-from digi_cli.errors import DigiError
+from digi_cli.errors import Blocked, DigiError
 from digi_cli.i18n import ntr, tr, tr_in
 from digi_cli.models import Contract, Invoice, Line, Usage
 from digi_cli.redact import mask
@@ -102,9 +102,11 @@ def error_card(exc: DigiError, retry_at: datetime | None = None) -> Panel:
     """``retry_at``: when DIGI said it can be asked again, for a block (exit 8) with a ``Retry-After``."""
     body = Text()
     body.append(exc.message, style="bold")
-    if exc.hint and exc.exit_code != 3:
+    # The card gives the retry instruction separately; other surfaces use the full hint.
+    hint = exc.card_hint if isinstance(exc, Blocked) else exc.hint
+    if hint and exc.exit_code != 3:
         body.append("\n\n→ ", style="digi.accent")
-        body.append(exc.hint)
+        body.append(hint)
     if exc.exit_code == 8:
         # The app never retries on its own; the person may, once DIGI's wait is over.
         if retry_at is not None:

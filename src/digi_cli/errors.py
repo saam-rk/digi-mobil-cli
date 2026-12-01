@@ -88,8 +88,15 @@ class Blocked(DigiError):
     exit_code = 8
 
     def __init__(self, message: str, **kw: Any):
-        kw.setdefault(
+        self.card_hint = kw.get(
             "hint",
             tr("digi does not retry or try to get around the block; if you need it now, use the website."),
+        )
+        kw.setdefault(
+            "hint",
+            tr(
+                "digi does not retry or try to get around the block. "
+                "Wait before trying again, or use the website if you need it now."
+            ),
         )
         super().__init__(message, **kw)
