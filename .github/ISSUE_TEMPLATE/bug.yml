@@ -70,9 +70,9 @@ body:
     attributes:
       label: Output of `digi doctor`
       description: |
-        It shows versions, the API host, how long the session has left and how many contracts and products it
-        found, never the token or your data. One line can identify you: **Configuration** shows your user folder
-        (for example `C:\Users\<you>\…` or `/home/<you>/…`). Replace your user name with `<user>` before pasting.
+        It shows versions, the API address, session status and contract and product counts. Replace the entire
+        path on the **Configuration** line with `<redacted>`. If you set `DIGI_API_BASE`, omit the **API** line:
+        it can show the full configured address, not just the host. Review the rest before pasting.
       render: text
     validations:
       required: true
@@ -81,5 +81,5 @@ body:
     attributes:
       label: Before submitting
       options:
-        - label: I replaced my user name in the `digi doctor` output and in any paths, left out the `--verbose` request lines, and there are no numbers, DNI, IBAN, cookies or tokens in this issue.
+        - label: I removed private paths and custom API addresses, left out the `--verbose` request lines, and checked that there are no phone numbers, DNI, IBAN, cookies or tokens in this issue.
           required: true
