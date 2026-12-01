@@ -9,54 +9,34 @@ top-ups · line services · PUK · fiber and router · notifications · `raw` ·
 
 - Adjust the normalizers with anonymized real responses (risk T8).
 - ~~Usage breakdown (`DATA`/`CALLS`/`SMS`, `NATIONAL`/`ROAMING`).~~ Done: `allowances` in `digi usage`.
-- ~~`digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min).~~ Dropped: a session
-  lasts 15 minutes from sign-in and using it does not extend it, so a watch cannot outlive it (see below). For a
-  one-off check in a script: `digi usage -j | jq '.remaining_gb < 5'` (`COMMANDS.md`, *Examples*).
+- `digi watch usage`: alert when less than N GB are left (local polling every ≥ 15 min). Dropped on 2026-11-30
+  because a session could not outlive 15 minutes; possible again since sessions can be renewed (see below), not
+  built yet. For a one-off check in a script: `digi usage -j | jq '.remaining_gb < 5'` (`COMMANDS.md`, *Examples*).
 - ~~`--format csv` output for invoices.~~ Done: `digi invoices list --format csv` (not yet checked with a real
   postpaid account).
 
-### Can `watch` keep the session alive? (investigated 2026-11-30)
+### Can a session outlive 15 minutes? (investigated 2026-11-30, solved 2026-12-01)
 
-**Conclusion: the CLI tests are consistent with a 15-minute session, the lifetime of the `midigi_bearer` cookie.
-A successful request did not extend the tested session; no renewal mechanism was identified. The website seems to
-outlive those 15 minutes while in use, but how it does so is not known.**
+**Yes: some answers renew it, and the CLI now keeps the renewal** (`AUTHENTICATION.md`, *How long the session
+lasts*). A session ends when its `midigi_bearer` cookie expires, 15 minutes after it was issued. The detail of a
+mobile line and its services answer with a `Set-Cookie` carrying a new one; `getUserInfo` does not.
 
-What was checked:
+How it was found:
 
-- **Cookies.** A session holds three `*.digimobil.es` cookies: `midigi` (uuid and an opaque token), `midigi_bearer`
-  (a JWT with `exp − iat` = 15 minutes) and `midigi_device` (a JWT valid for 60 days, which by its name and claims
-  seems tied to the device used to sign in). DIGI rejects `midigi` alone. See `AUTHENTICATION.md`.
-- **CLI sessions, with the holder's OK.** Requests to `getUserInfo` 10 and 20 minutes after sign-in, twice:
-  - minute 10 (`midigi_bearer` still valid): `200`, with no `Set-Cookie`;
-  - minute 20, sending the expired `midigi_bearer` as the CLI does: `401`;
-  - minute 20, dropping it as the browser does: `401`, and the answer deletes `midigi_bearer` (`Max-Age=0`).
+- **2026-11-30.** Requests to `getUserInfo` at minutes 10 and 20 got `200` and then `401`, so `watch` was dropped as
+  impossible. The website stayed signed in while in use, by a mechanism not found then (the Mi DIGI JavaScript has
+  no refresh call).
+- **2026-12-01.** `getUserInfo` every 2 minutes, with the CLI's headers and then with a browser's, still got `401`
+  at minute 16. A traffic capture of the website by the account holder showed the renewal: `/prepaid-mobiles/{id}`,
+  `/getPackageServicesStatus` and `/getContractPackagesDescription` answer every call with a new `midigi_bearer`
+  and `midigi_device`. Sending them back, a CLI session asked `/prepaid-mobiles/{id}` every 5 minutes and was still
+  accepted 35 minutes after sign-in.
+- None of those calls needs the anti-bot headers (`X-C`/`X-S` are only signed on sign-in and registration), so the
+  CLI does what the website does without circumventing anything (`RISKS.md`, T2).
 
-  The gap between requests was 10 minutes both times, so an idle limit of 15 minutes does not explain the 401: the
-  request at minute 10 did not extend anything. A session left idle for 90 minutes was also rejected.
-- **Idle website (by the account holder).** Signed in, left untouched, reloaded 16 minutes later: signed out.
-- **Website in use (by the account holder).** After more than 15 minutes of use it still loaded data, with requests
-  carrying `midigi`, `midigi_device` and `Authorization: Bearer` and no `midigi_bearer`. How it stays signed in was not
-  found: no `Set-Cookie` was seen renewing anything, and only the first and last characters of `midigi` were compared.
-- **Two sessions.** Signing in with `digi auth login` while the website was open left both working.
-- **Mi DIGI's main JavaScript bundle** (`main.*.js`, read once; the 13 chunks it loads on demand were not read): no
-  refresh token, renewal or keep-alive call. On any 401 the website signs out (`sessionExpired`).
-- **The CLI** sends the saved `Cookie` header as is and never stores a `Set-Cookie` (checked with a mock transport).
-
-Finding out what the website does would take a full capture of its traffic around minute 15 (every request and
-`Set-Cookie`, and whether the token inside `midigi` changes). If it turns out to use a call protected by the anti-bot
-headers, the CLI could not use it anyway (`RISKS.md`, T2).
-
-**Decision (2026-11-30): `watch` is dropped.** The options weighed were:
-
-1. **A bounded watch within the session's 15 minutes.** Two or three checks at most: not worth building.
-2. **Keep the session alive** (opt-in, capped at one hour). Not possible: requests from the CLI do not extend it.
-3. **A one-shot threshold check** (`digi usage` with a threshold and an exit code). It adds little over the `jq`
-   example and still needs a session less than 15 minutes old.
-
-It can come back if DIGI offers a way to renew a session (a refresh token, as other operators do) or if what keeps
-the website signed in turns out to be usable without circumventing its protections.
-
-`digi auth status` now reads the expiry of `midigi_bearer` offline and says when the session ends.
+Done: the client keeps a renewed `midigi_bearer` / `midigi_device` and saves it; `digi auth refresh`; the app
+renews the session while it is used (`keep_alive_minutes`, 60 by default). Still open: check the renewal on a
+postpaid line (`/postpaid-mobiles/{id}`), and whether DIGI caps how long a renewed session can last.
 
 ## 0.3: writes with safeguards (to be decided)
 

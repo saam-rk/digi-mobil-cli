@@ -23,10 +23,11 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 > use it. Read [`docs/RISKS.md`](docs/RISKS.md).
 
 > [!NOTE]
-> **DIGI ends every session 15 minutes after you sign in**, however much you use it, so you will run
-> `digi auth login` often. The CLI never stores your password and cannot renew the session for you
-> ([why](docs/AUTHENTICATION.md)). Prepaid accounts are checked with a real account; **postpaid ones (invoices)
-> are not yet**: see [what works and what does not](#what-works-and-what-does-not-yet).
+> **A Mi DIGI session lasts 15 minutes, and using it renews it.** The app keeps it alive while you use it, and
+> `digi usage` or `digi auth refresh` renew it from the terminal; left alone, it ends and you sign in again with
+> `digi auth login`. The CLI never stores your password ([how it works](docs/AUTHENTICATION.md)). Prepaid accounts
+> are checked with a real account; **postpaid ones (invoices) are not yet**: see
+> [what works and what does not](#what-works-and-what-does-not-yet).
 
 ## Contents
 
@@ -54,7 +55,7 @@ use with the keyboard or the mouse. If you have no session yet, it opens on the 
 | **Fiber** | Speed, status, router and Wi-Fi |
 | **Notifications** | Mi DIGI notifications |
 | **Account** | Your account details |
-| **Settings** | Language (English or Spanish), default line and contract, shared with the commands |
+| **Settings** | Language (English or Spanish), default line and contract (shared with the commands), and how long the app keeps your session alive |
 
 <table>
   <tr>
@@ -234,8 +235,10 @@ responses, anonymized. What follows is what has been checked by hand with a real
 - **Firefox is not supported** for the sign-in window. **Edge** on Windows only by explicit request
   (`DIGI_BROWSER`): on one Windows 11 computer its temporary profile, which holds a live session, could not be
   deleted. **Snap and Flatpak** browsers on Linux may not work. In every case, `digi auth login --paste` works.
-- **The session lasts 15 minutes** from sign-in, and using it does not extend it. `digi auth status` reads the
-  expiry from the `midigi_bearer` cookie; a session without it has an unknown expiry until DIGI rejects it.
+- **The session lasts 15 minutes after its last renewal.** A mobile line's details or services renew it
+  (`digi usage`, `digi home`, `digi services`, `digi auth refresh`), and the app renews it by itself until
+  `keep_alive_minutes` without a key press (60 by default, in Settings). Only checked on a prepaid line. A session
+  imported without the `midigi_bearer` cookie has an unknown expiry and is never renewed.
 - **Prepaid contracts have no invoices**: use Top-ups / `digi recharges`.
 - **The data is not real-time**: DIGI updates usage with a delay, and the app does not refresh by itself.
 - **No changes to your account** (plans, extras, services): possible future writes, and their safeguards, are in

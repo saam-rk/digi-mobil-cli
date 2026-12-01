@@ -27,8 +27,9 @@ terminal a note on stderr names the setting. Only a selector you type is strict.
 | `digi` | In an interactive terminal, opens the app. With `--json`, `--plain` or a redirect it keeps printing the banner/JSON |
 | `digi tui` | Opens the app explicitly. Without a terminal it fails with exit 2 |
 
-Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by itself), `?` shows the keys,
-`ctrl+p` opens the command palette and `q` quits. Without a session it opens the sign-in screen.
+Inside the app: `1`…`9` jump to a section, `r` refreshes (the data does not refresh by itself), `?` shows the keys,
+`ctrl+p` opens the command palette and `q` quits. Without a session it opens the sign-in screen. While you use it,
+it renews the session shortly before it ends (`keep_alive_minutes`, below).
 
 ## Session
 
@@ -38,6 +39,7 @@ Inside the app: `1`…`9` jump to a section, `r` refreshes (nothing refreshes by
 | `digi auth login --paste \| --no-browser [--uuid U] [--no-verify]` | Manual import: shows the DevTools guide (opening your usual browser unless `--no-browser`) and asks for the session with hidden input. Also what happens when standard input is not a terminal, or on Linux without a graphical display (`DISPLAY` / `WAYLAND_DISPLAY`) |
 | `digi auth import [--stdin \| --cookie TXT] [--uuid U] [--no-verify]` | Imports the full Cookie header (recommended), the `midigi` cookie or a token with `--uuid` |
 | `digi auth status` | Source and masked token, offline; expiry from the `midigi_bearer` cookie (or a JWT token). `--check` also asks DIGI whether it accepts the session (one request). Exits with 3 if it is not valid |
+| `digi auth refresh [--line L]` | Renews the session for 15 more minutes: asks DIGI for a mobile line's details (and its services if that did not renew it). Exits with 3 if it had already expired and 1 if DIGI did not renew it. `digi usage`, `digi home` and `digi services` renew it too, as a side effect |
 | `digi auth logout` | Deletes the local session |
 
 ## Account and lines
@@ -133,6 +135,9 @@ digi config set default_line 612345678
 
 # Everything for people in Spanish (help, panels, errors, the app); JSON stays in English
 digi config set language es
+
+# The app keeps the session alive until 2 hours without a key press (0: never; 60 by default)
+digi config set keep_alive_minutes 120
 ```
 
 ## Language
