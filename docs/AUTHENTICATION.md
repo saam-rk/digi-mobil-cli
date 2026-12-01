@@ -173,9 +173,9 @@ What the CLI does with it:
 - So `digi usage`, `digi home` and `digi services`, which ask for a mobile line's details or services, extend the
   session by 15 minutes. `digi auth refresh` does it on demand (two to four requests).
 - **The app** renews it by itself shortly before it ends (one request about every 10 minutes), while you use it:
-  it stops after `keep_alive_minutes` without a key press or a click (60 by default; Settings → *Keep the session
-  alive*, or `digi config set keep_alive_minutes 120`; `0` turns it off). After that, the session ends 15 minutes
-  after its last renewal, as on the website.
+  it stops after `keep_alive_minutes` without a key press, click or mouse scroll (60 by default; Settings →
+  *Keep the session alive while you use the app*, or `digi config set keep_alive_minutes 120`; `0` turns it off).
+  The session ends 15 minutes after its last renewal, as on the website.
 - A session from `DIGI_TOKEN` is renewed only in memory, for that run: it is never written anywhere, and
   `digi auth refresh` refuses it (exit 2) instead of renewing something nobody will use again.
 
