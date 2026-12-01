@@ -82,9 +82,10 @@ asks you to paste the session as before. There is no flag to skip the consent qu
 - **Antivirus.** Some antivirus programs seem to protect browser profiles from every other program, so the CLI
   cannot delete the temporary profile (on Windows, access is denied to the files in its `Default` folder, even
   after a restart). This was seen on a Windows 11 computer running ESET Smart Security Premium, where the same
-  folder of the person's own Chrome and Edge profiles was also unreadable. The CLI does not try to get around it:
-  add an exclusion for `digimobil-cli-login-*` in the temporary folder, delete the leftovers with the protection
-  paused, or use `digi auth login --paste`.
+  folder of the person's own Chrome and Edge profiles was also unreadable. Pausing ESET's protection was not enough
+  (its HIPS driver keeps running), and File Explorer could not delete the folder either. The CLI does not try to get
+  around it: check the antivirus's log to see which module blocks it, and use `digi auth login --paste` if the
+  leftovers are a problem.
 - **Edge.** On Windows, Edge is available **only by explicit request** (`DIGI_BROWSER`). Both the CLI and the app
   warn before opening it that a profile containing a live session may remain and you may not be able to delete it.
   Edge may also offer to sign in with your Microsoft account. That is Edge's own sign-in, not your usual profile;
