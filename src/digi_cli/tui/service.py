@@ -1,8 +1,9 @@
 """Data access for the TUI: one DIGI client for the whole app, serialized and cached.
 
 The CLI promises human pacing and no parallel requests. Textual runs fetches in thread workers, so every
-call goes through a single lock and a single ``DigiClient`` (its pacing is per instance). Nothing is fetched
-on a timer: data is loaded when a section is opened and refreshed only when the user asks.
+call goes through a single lock and a single ``DigiClient`` (its pacing is per instance). Data is loaded when a
+section is opened and refreshed only when the user asks. The one request on a timer is ``keep_alive``: the app
+renews the session with it shortly before it ends, while someone is using the app (``DigiApp``).
 """
 
 from __future__ import annotations
@@ -92,6 +93,8 @@ class DigiService:
         self._retry_at: datetime | None = None
         self._cache: dict[str, Any] = {}
         self._generation = 0  # bumped on every clear: answers to older requests are not cached
+        # Called (from a worker thread) after DIGI renewed the session and it was saved: the app redraws its expiry.
+        self.on_renewed: Callable[[], object] | None = None
 
     # -- lifecycle ---------------------------------------------------------------
     def _get_client(self) -> DigiClient:
@@ -103,8 +106,15 @@ class DigiService:
                 assert sess is not None
                 # Read the hooks at call time so the tests' monkeypatches apply.
                 transport = common.TRANSPORT_FACTORY()
-                self._client = DigiClient(sess, transport=transport, min_interval=common.MIN_INTERVAL)
+                self._client = DigiClient(
+                    sess, transport=transport, min_interval=common.MIN_INTERVAL, on_renew=self._renewed
+                )
             return self._client
+
+    def _renewed(self, sess: session.Session) -> None:
+        session.save_renewal(sess)
+        if self.on_renewed is not None:
+            self.on_renewed()
 
     @property
     def blocked(self) -> Blocked | None:
@@ -184,6 +194,17 @@ class DigiService:
             _raise_if_cancelled()
             info = c.user_info()
         return info.get("name") if isinstance(info, dict) else None
+
+    def keep_alive(self) -> bool:
+        """Renew the session with DIGI (``common.renew_session``). False without a mobile line or if DIGI did not.
+
+        Not cached, but it goes through the same lock and honours a block or ``Retry-After`` like any request.
+        """
+        line = self.default_line()
+        if line is None:
+            return False
+        with self._request():
+            return common.renew_session(self._get_client(), line)
 
     def _cached(self, key: str, fetch: Callable[[DigiClient], T]) -> T:
         with self._state:

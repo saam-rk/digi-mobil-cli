@@ -84,11 +84,26 @@ def client() -> Iterator[DigiClient]:
     sess = session.load(required=True)
     assert sess is not None
     logger = debug_logger() if output.STATE.verbose else None
-    c = DigiClient(sess, transport=TRANSPORT_FACTORY(), logger=logger, min_interval=MIN_INTERVAL)
+    c = DigiClient(
+        sess, transport=TRANSPORT_FACTORY(), logger=logger, min_interval=MIN_INTERVAL, on_renew=session.save_renewal
+    )
     try:
         yield c
     finally:
         c.close()
+
+
+def renew_session(c: DigiClient, line: Line) -> bool:
+    """Ask DIGI for the answers that come with a new 15-minute ``midigi_bearer``. True if the session got longer.
+
+    The detail of a mobile line renews it (checked on a prepaid line); if that one did not, the line's services
+    (seen renewing it on the website) get one try. Nothing is cached: the point is the request itself.
+    """
+    before = c.session.expires
+    c.mobile_details(line.id, line.is_prepaid)
+    if c.session.expires == before and line.msisdn:
+        c.services_status(line.msisdn)
+    return c.session.expires != before
 
 
 def fetch_contracts(c: DigiClient) -> list[Contract]:

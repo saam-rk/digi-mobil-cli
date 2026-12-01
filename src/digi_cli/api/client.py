@@ -3,10 +3,13 @@
 - Human pacing: at least ``min_interval`` seconds between requests and no parallelism.
 - Retries only on GET with 502/503/504 or a connection failure, at most 2.
 - 401 → AuthExpired · 403/429/captcha → Blocked (no pushing further) · unexpected shape → ApiChanged.
+- Of DIGI's ``Set-Cookie`` it keeps only a renewed ``midigi_bearer`` / ``midigi_device``: that is what extends the
+  session past its 15 minutes (``docs/AUTHENTICATION.md``). Every other cookie is ignored.
 """
 
 from __future__ import annotations
 
+import contextlib
 import math
 import sys
 import time
@@ -30,7 +33,7 @@ from digi_cli.errors import (
 )
 from digi_cli.i18n import mark, tr
 from digi_cli.redact import redact
-from digi_cli.session import Session
+from digi_cli.session import RENEWED_COOKIES, Session
 
 USER_AGENT = f"digimobil-cli/{__version__} (unofficial client; personal use)"
 
@@ -91,8 +94,10 @@ class DigiClient:
         max_retries: int = 2,
         transport: httpx.BaseTransport | None = None,
         logger: Callable[[str], None] | None = None,
+        on_renew: Callable[[Session], object] | None = None,
     ):
         self.session = session
+        self._on_renew = on_renew
         self.base_url = (base_url or config.api_base()).rstrip("/")
         self.min_interval = min_interval
         self.max_retries = max_retries
@@ -180,10 +185,30 @@ class DigiClient:
                 attempt += 1
                 time.sleep(min(_retry_after(resp) or attempt, 10))
                 continue
+            self._keep_renewal(resp)
             return self._handle(resp)
 
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return self.request("GET", path, params)
+
+    def _keep_renewal(self, resp: httpx.Response) -> None:
+        """Take a new ``midigi_bearer`` / ``midigi_device`` from a successful answer and send it from now on."""
+        if resp.status_code >= 300:
+            return
+        sent: dict[str, str] = {}
+        for raw in resp.headers.get_list("set-cookie"):
+            name, _, rest = raw.partition("=")
+            if name.strip() in RENEWED_COOKIES:
+                sent[name.strip()] = rest.split(";", 1)[0].strip()
+        if not sent or not self.session.renew(sent):
+            return
+        self._http.headers["Cookie"] = self.session.cookie_header()
+        exp = self.session.expires
+        self._debug(f"DIGI renewed the session (until {exp.astimezone():%H:%M:%S})" if exp else "DIGI renewed cookies")
+        if self._on_renew is not None:
+            # The answer already arrived: a session file that cannot be written must not fail the command.
+            with contextlib.suppress(OSError, DigiError):
+                self._on_renew(self.session)
 
     def _handle(self, resp: httpx.Response) -> Any:
         status = resp.status_code
@@ -238,6 +263,7 @@ class DigiClient:
             )
         if resp.status_code >= 300:
             self._handle(resp)
+        self._keep_renewal(resp)
         if not resp.content.startswith(b"%PDF"):
             raise ApiChanged(
                 tr("The download is not a PDF."), details={"content_type": resp.headers.get("content-type")}

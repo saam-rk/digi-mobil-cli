@@ -165,7 +165,8 @@ def config_show() -> None:
 @config_app.command("set")
 @guard
 def config_set(
-    key: str = typer.Argument(..., help="default_line | default_contract | language"), value: str = typer.Argument(...)
+    key: str = typer.Argument(..., help="default_line | default_contract | language | keep_alive_minutes"),
+    value: str = typer.Argument(...),
 ) -> None:
     """Set a setting, e.g.: digi config set default_line 612345678 · digi config set language es"""
     key = key.replace("-", "_")
@@ -181,6 +182,14 @@ def config_set(
                 hint=tr("Available: {keys}", keys=", ".join(f"{k} ({v})" for k, v in i18n.LANGUAGES.items())),
             )
         value = code
+    if key == "keep_alive_minutes":
+        minutes = config.parse_keep_alive(value)
+        if minutes is None:
+            raise UsageError(
+                tr("keep_alive_minutes must be a whole number of minutes from 0 to {max}.", max=config.KEEP_ALIVE_MAX),
+                hint=tr("0 turns it off. Without it, the app uses {default}.", default=config.KEEP_ALIVE_DEFAULT),
+            )
+        value = str(minutes)
     settings = config.load_settings()
     settings[key] = value
     config.save_settings(settings)

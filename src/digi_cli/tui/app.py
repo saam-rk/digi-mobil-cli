@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import time
 from collections.abc import Iterable
 from typing import Any, ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -22,7 +25,7 @@ from digi_cli.theme import BANNER, GRAD_BRAND, GRAD_HERO, PALETTE, THEME, gradie
 from digi_cli.tui.lang import localize_bindings
 from digi_cli.tui.screens import ConfirmScreen, HelpScreen, LoginScreen
 from digi_cli.tui.sections import SECTIONS, FiberSection, LineSection, Section, SettingsSection, nav_key
-from digi_cli.tui.service import DigiService
+from digi_cli.tui.service import Cancelled, DigiService
 
 DIGI_THEME = Theme(
     name="digi",
@@ -49,6 +52,16 @@ DIGI_THEME = Theme(
 )
 
 MAIN_ONLY_ACTIONS = {"goto", "refresh", "help", "logout", "focus_nav"}
+
+# Keep-alive: every minute, if the session ends within RENEW_BEFORE seconds and someone pressed a key or used the
+# mouse within ``keep_alive_minutes``, one renewal (``DigiService.keep_alive``). About one request every 10 minutes.
+KEEP_ALIVE_TICK = 60.0
+RENEW_BEFORE = 5 * 60.0
+
+
+def _monotonic() -> float:
+    """The clock of the keep-alive (the tests move it forward)."""
+    return time.monotonic()
 
 
 def _logo() -> Text:
@@ -115,6 +128,9 @@ class DigiApp(App[None]):
         self.service = service or DigiService()
         self.sections: dict[str, Section] = {}
         self.current = SECTIONS[0].KEY
+        self._last_input = _monotonic()
+        self._keeping_alive = False
+        self._renewal_refused = False  # DIGI answered without renewing: no more tries for this session
         localize_bindings(self)
 
     # -- layout ---------------------------------------------------------------------
@@ -125,6 +141,8 @@ class DigiApp(App[None]):
     def on_mount(self) -> None:
         self.register_theme(DIGI_THEME)
         self.theme = "digi"
+        self.service.on_renewed = self._renewed_in_worker
+        self.set_interval(KEEP_ALIVE_TICK, self.keep_alive_tick)
         self.query_one("#nav", OptionList).focus()
         try:
             sess = session.load(required=False)
@@ -161,6 +179,68 @@ class DigiApp(App[None]):
                 t.append("\n  " + tr("expires in {days} days", days=f"{days:g}"), style="muted")
         t.append("\n" + tr("unofficial, read-only"), style="muted")
         self.query_one("#who", Static).update(t)
+
+    # -- keep-alive ----------------------------------------------------------------------
+    async def on_event(self, event: events.Event) -> None:
+        # Every key and click reaches the app first, whatever has the focus (a select, a dialog, the sign-in).
+        if isinstance(event, (events.Key, events.MouseDown, events.MouseScrollDown, events.MouseScrollUp)):
+            self._last_input = _monotonic()
+        await super().on_event(event)
+
+    def keep_alive_tick(self) -> None:
+        """Renew the session if it ends soon and someone is using the app. Never on a session from DIGI_TOKEN."""
+        if self._keeping_alive or self._renewal_refused:
+            return
+        limit = config.keep_alive_minutes()
+        if limit <= 0 or _monotonic() - self._last_input > limit * 60:
+            return
+        if any(isinstance(screen, LoginScreen) for screen in self.screen_stack) or self.service.blocked is not None:
+            return
+        try:
+            sess = session.load(required=False)
+        except DigiError:
+            return
+        if sess is None or sess.source != "file" or sess.is_expired:
+            return
+        left = sess.seconds_left()
+        if left is None or left > RENEW_BEFORE:
+            return
+        self._keeping_alive = True
+        self.run_worker(self._keep_alive, thread=True, group="keep-alive", exit_on_error=False)
+
+    def _keep_alive(self) -> None:
+        try:
+            renewed = self.service.keep_alive()
+        except Cancelled:
+            self.call_from_thread(self._keep_alive_done, None, None)
+        except DigiError as exc:
+            self.call_from_thread(self._keep_alive_done, None, exc)
+        except Exception:  # a bug must not leave the keep-alive switched off for good
+            self.call_from_thread(self._keep_alive_done, None, None)
+        else:
+            self.call_from_thread(self._keep_alive_done, renewed, None)
+
+    def _keep_alive_done(self, renewed: bool | None, exc: DigiError | None) -> None:
+        self._keeping_alive = False
+        if exc is not None:
+            if exc.exit_code == 3:  # DIGI no longer accepts the session
+                self.require_login(exc)
+            return  # a block is kept by the service; a network error is tried again on the next tick
+        if renewed is False:
+            self._renewal_refused = True
+            try:
+                sess = session.load(required=False)
+            except DigiError:
+                sess = None
+            exp = sess.expires if sess else None
+            message = tr("DIGI did not renew the session.")
+            if exp is not None:
+                message += " " + tr("It ends at {time}.", time=f"{exp.astimezone():%H:%M}")
+            self.notify(message, severity="warning", timeout=6)
+
+    def _renewed_in_worker(self) -> None:
+        with contextlib.suppress(RuntimeError):  # the app is closing
+            self.call_from_thread(self._update_who)
 
     # -- navigation ------------------------------------------------------------------
     def show_section(self, key: str, focus: bool = False) -> None:
@@ -339,6 +419,7 @@ class DigiApp(App[None]):
         for section in self.sections.values():
             section.forget()
         self.service.reset()
+        self._renewal_refused = False
 
     def require_login(self, exc: DigiError | None = None) -> None:
         """The session is missing or DIGI rejected it: ask for a new one."""

@@ -15,7 +15,7 @@ from digi_cli import browser, config, login, output, session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
 from digi_cli.commands.common import guard
-from digi_cli.errors import ApiChanged, AuthExpired, NotAuthenticated, UsageError
+from digi_cli.errors import ApiChanged, AuthExpired, DigiError, NotAuthenticated, UsageError
 from digi_cli.i18n import mark, tr
 from digi_cli.ui import card, fmt_time_left, render_auth_status
 
@@ -224,7 +224,7 @@ def status(
         output.emit(data, render_auth_status)
         raise typer.Exit(NotAuthenticated.exit_code)
     data = sess.public_dict()
-    if check and data["logged_in"]:  # DIGI rejects an expired session and use does not extend it: no request
+    if check and data["logged_in"]:  # DIGI rejects a session whose midigi_bearer has expired: no request
         try:
             with output.working(tr("Checking the session with DIGI…")):
                 with DigiClient(sess, transport=common.TRANSPORT_FACTORY(), max_retries=0) as c:
@@ -238,6 +238,30 @@ def status(
     output.emit(data, partial(render_auth_status, expires_with_bearer=sess.expires_with_bearer))
     if not data["logged_in"]:
         raise typer.Exit(3)
+
+
+@app.command("refresh")
+@guard
+def refresh(
+    line: str = typer.Option(None, "--line", "-l", help="Mobile line to ask about (number, alias, ID or #)."),
+) -> None:
+    """Make the session last 15 more minutes: asks DIGI for a mobile line's details, which renews it.
+
+    Two to four requests. A session that has already expired cannot be renewed (exit 3: sign in again). If DIGI
+    answers but does not renew it, it fails with exit 1 and the session keeps its expiry.
+    """
+    with common.client() as c, output.working(tr("Renewing the session with DIGI…")):
+        target = common.select_line(common.all_lines(common.fetch_contracts(c)), line)
+        renewed = common.renew_session(c, target)
+        sess = c.session
+    if not renewed:
+        exp = sess.expires
+        raise DigiError(
+            tr("DIGI did not renew the session."),
+            hint=tr("It ends at {time}.", time=f"{exp.astimezone():%H:%M}") if exp else None,
+        )
+    data = sess.public_dict() | {"verified": True, "renewed": True}  # DIGI has just answered with it
+    output.emit(data, partial(render_auth_status, expires_with_bearer=sess.expires_with_bearer))
 
 
 @app.command("logout")

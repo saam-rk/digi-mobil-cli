@@ -1195,10 +1195,25 @@ class AccountSection(Section):
 # -- settings ----------------------------------------------------------------------------------
 
 AUTO = "__auto__"  # the "no default" choice of the default line and contract
+KEEP_ALIVE_CHOICES = (0, 15, 30, 60, 120, 240, 480)
+
+
+def _keep_alive_label(minutes: int) -> str:
+    if minutes == 0:
+        return tr("Off: the session ends 15 minutes after its last renewal")
+    text = f"{minutes} min" if minutes < 60 or minutes % 60 else f"{minutes // 60} h"
+    if minutes == config.KEEP_ALIVE_DEFAULT:
+        text += " · " + tr("default")
+    return text
+
+
+def keep_alive_options(current: int) -> list[tuple[str, str]]:
+    choices = sorted({*KEEP_ALIVE_CHOICES, current})
+    return [(_keep_alive_label(m), str(m)) for m in choices]
 
 
 class SettingsSection(Section):
-    """Language, default line and default contract: saved in settings.json, so the CLI uses them too.
+    """Language, default line and contract, and the keep-alive: saved in settings.json (the CLI shares the first three).
 
     The language works without DIGI. The lists of lines and contracts come from the service's cache (or one
     request when nothing is loaded yet); when DIGI cannot be asked, the saved values are still shown.
@@ -1237,6 +1252,25 @@ class SettingsSection(Section):
                 allow_blank=False,
                 id="setting-contract",
                 classes="picker",
+            )
+            minutes = config.keep_alive_minutes()
+            yield Static(Text(tr("Keep the session alive"), style="label"), classes="setting-label")
+            yield Select[str](
+                keep_alive_options(minutes),
+                value=str(minutes),
+                allow_blank=False,
+                id="setting-keep-alive",
+                classes="picker",
+            )
+            yield Static(
+                Text(
+                    tr(
+                        "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
+                        "about every 10 minutes), until this long without a key press or a click."
+                    ),
+                    style="muted",
+                ),
+                classes="setting-note",
             )
             yield Static(classes="section-body")
 
@@ -1295,6 +1329,8 @@ class SettingsSection(Section):
         )
         self._set_select("setting-line", line_opts, line_value)
         self._set_select("setting-contract", contract_opts, contract_value)
+        minutes = config.keep_alive_minutes()
+        self._set_select("setting-keep-alive", keep_alive_options(minutes), str(minutes))
         self.reset_language_picker()
 
         note = Text(
@@ -1389,7 +1425,11 @@ class SettingsSection(Section):
                 # Not from this handler: the change rebuilds every section, this one included.
                 self.app.call_later(self.digi_app.change_language, value)
             return
-        key = {"setting-line": "default_line", "setting-contract": "default_contract"}.get(select_id)
+        key = {
+            "setting-line": "default_line",
+            "setting-contract": "default_contract",
+            "setting-keep-alive": "keep_alive_minutes",
+        }.get(select_id)
         if key is None:
             return
         try:
@@ -1404,6 +1444,9 @@ class SettingsSection(Section):
             self.app.notify(tr("File operation failed: {error}", error=exc), severity="error")
             return
         self._shown[select_id] = value
+        if key == "keep_alive_minutes":
+            self.app.notify(tr("Saved."), timeout=3)
+            return
         for section in self.digi_app.sections.values():
             if section is not self:
                 section.stale = True  # drawn again from the cache when opened, with the new default
