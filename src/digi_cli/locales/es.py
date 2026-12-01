@@ -265,10 +265,8 @@ MESSAGES: dict[str, str] = {
         "Puede que DIGI haya cambiado su API. Revisa la respuesta con `digi raw` y abre una incidencia (sin datos "
         "personales)."
     ),
-    "DIGI blocked or rate-limited the request. The CLI does not retry or try to bypass the protection: wait a while "
-    "and use the website if you need it right now.": (
-        "DIGI ha bloqueado o limitado la petición. La CLI no reintenta ni intenta saltarse la protección: espera un "
-        "rato y usa la web si lo necesitas ya."
+    "Wait a while: digi does not retry or try to get around the block. If you need it now, use the website.": (
+        "Espera un rato: digi no reintenta ni intenta saltarse el bloqueo. Si lo necesitas ya, usa la web."
     ),
     # -- login.py -------------------------------------------------------------------------------------------------
     "Paste the full Cookie header instead: Network → a GET request to midigi-backend-es → Request Headers → cookie.": (

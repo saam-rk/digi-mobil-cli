@@ -91,8 +91,8 @@ class Blocked(DigiError):
         kw.setdefault(
             "hint",
             tr(
-                "DIGI blocked or rate-limited the request. The CLI does not retry or try to bypass the protection: "
-                "wait a while and use the website if you need it right now."
+                "Wait a while: digi does not retry or try to get around the block. If you need it now, use the "
+                "website."
             ),
         )
         super().__init__(message, **kw)
