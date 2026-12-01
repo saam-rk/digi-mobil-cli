@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
+from math import isfinite
 from typing import Any
 
 from digi_cli.errors import ApiChanged
@@ -55,15 +56,13 @@ def pick(data: Any, *keys: str, default: Any = None) -> Any:
 
 
 def list_under(data: Any, *keys: str) -> Any:
-    """``data`` if it is a list, else the value of the first of ``keys`` present (an empty list included, unlike
-    ``pick``), else None."""
+    """Accept a bare list or an aliased field. An empty list is valid if no alias has a non-empty value."""
     if isinstance(data, list):
         return data
-    if isinstance(data, dict):
-        for key in keys:
-            if data.get(key) is not None:
-                return data[key]
-    return None
+    value = pick(data, *keys)
+    if value is None and isinstance(data, dict) and any(data.get(key) == [] for key in keys):
+        return []
+    return value
 
 
 def to_str(v: Any) -> str | None:
@@ -72,23 +71,19 @@ def to_str(v: Any) -> str | None:
 
 def parse_number(v: Any) -> float | None:
     """``"12,50"`` → 12.5 · ``"1.234,56"`` → 1234.56 · ``"12.5"`` → 12.5 · ``7`` → 7.0"""
-    if v is None or isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if not isinstance(v, str):
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
         return None  # a dict or list would otherwise become the digits of its text: {"id": 3, "n": 7} → 37
-    s = re.sub(r"[^\d,.\-]", "", v)
-    if not s or s in "-.,":
-        return None
-    if "," in s and "." in s:
-        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
-    elif "," in s:
-        s = s.replace(",", ".")
+    if isinstance(v, str):
+        v = re.sub(r"[^\d,.\-]", "", v)
+        if "," in v and "." in v:
+            v = v.replace(".", "").replace(",", ".") if v.rfind(",") > v.rfind(".") else v.replace(",", "")
+        elif "," in v:
+            v = v.replace(",", ".")
     try:
-        return float(s)
-    except ValueError:
+        number = float(v)
+    except (OverflowError, ValueError):
         return None
+    return number if isfinite(number) else None
 
 
 def to_bool(v: Any) -> bool | None:
@@ -110,14 +105,17 @@ def parse_date(v: Any) -> date | None:
     if v is None:
         return None
     if isinstance(v, dict):
+        year, month = v.get("year"), v.get("month")
+        if year is None or month is None:
+            return None
         try:
-            y, m, d = int(v.get("year")), int(v.get("month")), int(v.get("day") or 1)
+            y, m, d = int(year), int(month), int(v.get("day") or 1)
             return date(y, m, d)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             return None
     if isinstance(v, (int, float)):
-        ts = v / 1000 if v > 10**11 else v
         try:
+            ts = v / 1000 if v > 10**11 else v
             return datetime.fromtimestamp(ts, tz=timezone.utc).date()
         except (OverflowError, OSError, ValueError):  # out of range or NaN: which one depends on the OS
             return None
@@ -634,9 +632,9 @@ def parse_invoice(inv: dict[str, Any]) -> Invoice:
     url = to_str(pick(inv, "url", "pdfUrl", "downloadUrl"))
     raw_details = inv.get("details")
     details = [
-        d.get("url")
+        detail_url
         for d in (raw_details if isinstance(raw_details, list) else [])
-        if isinstance(d, dict) and isinstance(d.get("url"), str)
+        if isinstance(d, dict) and isinstance(detail_url := d.get("url"), str)
     ]
     return Invoice(
         id=to_str(pick(inv, "id", "invoiceId", "number", "invoiceNumber")),

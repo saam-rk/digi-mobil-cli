@@ -39,6 +39,10 @@ def body(name: str, key: str | None = None):
         ({"id": 3, "n": 7}, None),
         (["12,50"], None),
         (True, None),
+        pytest.param(10**400, None, id="overflowing-int"),
+        pytest.param("9" * 400, None, id="overflowing-text"),
+        (float("inf"), None),
+        (float("nan"), None),
     ],
 )
 def test_parse_number(raw, expected) -> None:
@@ -53,10 +57,19 @@ def test_parse_date_variants() -> None:
     assert parse_date({"month": "x"}) is None
 
 
-@pytest.mark.parametrize("raw", [10**20, -(10**15), float("nan"), float("inf")])
+@pytest.mark.parametrize(
+    "raw", [10**20, -(10**15), float("nan"), float("inf"), pytest.param(10**400, id="overflowing-int"), {"year": 1e309}]
+)
 def test_parse_date_out_of_range_timestamp_is_none(raw) -> None:
     # Each OS raises something different (OSError, OverflowError, ValueError): all of them mean "no date".
     assert parse_date(raw) is None
+
+
+@pytest.mark.parametrize("placeholder", [None, "", {}, []])
+@pytest.mark.parametrize(("parser", "key"), [(parse_contracts, "contracts"), (parse_invoices, "invoices")])
+def test_populated_items_alias_is_used_when_primary_is_empty(parser, key, placeholder) -> None:
+    [item] = parser({key: placeholder, "items": [{"id": "example"}]})
+    assert item.id == "example"
 
 
 def test_to_gb_units() -> None:
