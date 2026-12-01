@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import tempfile
 import threading
 import time
@@ -21,6 +22,21 @@ from digi_cli.commands import common
 
 FIXTURES = Path(__file__).parent / "fixtures"
 UUID = "11111111-2222-3333-4444-555555555555"
+
+# Read before any test changes them: the live tests (tests/test_live.py) need the person's real session settings.
+LIVE_ENV_VARS = ("DIGI_CONFIG_DIR", "DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE")
+REAL_ENV = {var: os.environ.get(var) for var in LIVE_ENV_VARS}
+REAL_MIN_INTERVAL = common.MIN_INTERVAL
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """``live`` tests call the real Mi DIGI API: only with ``DIGI_LIVE=1`` and never in CI."""
+    if os.environ.get("DIGI_LIVE") == "1" and not os.environ.get("CI"):
+        return
+    reason = "calls the real Mi DIGI API: set DIGI_LIVE=1 to run it (never in CI)"
+    for item in items:
+        if "live" in item.keywords:
+            item.add_marker(pytest.mark.skip(reason=reason))
 
 
 def load(name: str) -> Any:

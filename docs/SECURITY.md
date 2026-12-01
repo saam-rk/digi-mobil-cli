@@ -4,7 +4,7 @@
 
 | Asset | Threat | Control |
 |-------|--------|---------|
-| Session token and cookies | Another process or user reads them from disk | `0600`, profile directory, `DIGI_TOKEN` to avoid touching disk, `auth logout` |
+| Session token and cookies | Another process or user reads them from disk | `0600` on Linux/macOS; on Windows no change: the file inherits the profile folder's permissions (your user, `SYSTEM`, `Administrators`; see `AUTHENTICATION.md`). `DIGI_TOKEN` to avoid touching disk, `auth logout` |
 | Session token and cookies | They leak in logs, screenshots or issues | Redaction by field name in `--verbose` (`token`, `cookie`, `authorization`…); `auth status` masks it; it is never printed |
 | Session token and cookies | They are sent to a host that is not DIGI's | Validated host: only `*.digimobil.es` over HTTPS |
 | Session token and cookies | The sign-in window exposes them | Consent first; new temporary profile (never your usual one); only `*.digimobil.es` cookies are kept; DevTools on `127.0.0.1` only while the window is open; window closed and profile deleted afterwards; nothing it sends is logged |

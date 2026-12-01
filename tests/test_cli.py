@@ -877,3 +877,11 @@ def test_a_retry_after_is_part_of_the_blocked_message(fake, logged_in) -> None:
     err = json.loads(r.stderr)["error"]
     assert err["message"] == "DIGI rate-limited the requests and asked to wait 10 min."
     assert err["details"]["retry_after_s"] == 600
+
+
+@pytest.mark.parametrize("args", [("list", "-n", "3"), ("last",), ("next",)])
+def test_invoices_raw_includes_digis_response(fake, logged_in, args) -> None:
+    # The postpaid-invoices issue form asks for exactly these commands: each must carry DIGI's original response.
+    r = run("--json", "--raw", "invoices", *args)
+    assert r.exit_code == 0
+    assert '"raw"' in r.stdout

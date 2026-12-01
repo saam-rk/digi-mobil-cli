@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
+from math import isfinite
 from typing import Any
 
 from digi_cli.errors import ApiChanged
@@ -54,27 +55,35 @@ def pick(data: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
+def list_under(data: Any, *keys: str) -> Any:
+    """Accept a bare list or an aliased field. An empty list is valid if no alias has a non-empty value."""
+    if isinstance(data, list):
+        return data
+    value = pick(data, *keys)
+    if value is None and isinstance(data, dict) and any(data.get(key) == [] for key in keys):
+        return []
+    return value
+
+
 def to_str(v: Any) -> str | None:
     return None if v is None else str(v).strip() or None
 
 
 def parse_number(v: Any) -> float | None:
     """``"12,50"`` → 12.5 · ``"1.234,56"`` → 1234.56 · ``"12.5"`` → 12.5 · ``7`` → 7.0"""
-    if v is None or isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = re.sub(r"[^\d,.\-]", "", str(v))
-    if not s or s in "-.,":
-        return None
-    if "," in s and "." in s:
-        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
-    elif "," in s:
-        s = s.replace(",", ".")
+    if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+        return None  # a dict or list would otherwise become the digits of its text: {"id": 3, "n": 7} → 37
+    if isinstance(v, str):
+        v = re.sub(r"[^\d,.\-]", "", v)
+        if "," in v and "." in v:
+            v = v.replace(".", "").replace(",", ".") if v.rfind(",") > v.rfind(".") else v.replace(",", "")
+        elif "," in v:
+            v = v.replace(",", ".")
     try:
-        return float(s)
-    except ValueError:
+        number = float(v)
+    except (OverflowError, ValueError):
         return None
+    return number if isfinite(number) else None
 
 
 def to_bool(v: Any) -> bool | None:
@@ -96,14 +105,20 @@ def parse_date(v: Any) -> date | None:
     if v is None:
         return None
     if isinstance(v, dict):
+        year, month = v.get("year"), v.get("month")
+        if year is None or month is None:
+            return None
         try:
-            y, m, d = int(v.get("year")), int(v.get("month")), int(v.get("day") or 1)
+            y, m, d = int(year), int(month), int(v.get("day") or 1)
             return date(y, m, d)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             return None
     if isinstance(v, (int, float)):
-        ts = v / 1000 if v > 10**11 else v
-        return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        try:
+            ts = v / 1000 if v > 10**11 else v
+            return datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        except (OverflowError, OSError, ValueError):  # out of range or NaN: which one depends on the OS
+            return None
     s = str(v).strip()
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y%m%d"):
         try:
@@ -295,7 +310,7 @@ def parse_line(p: dict[str, Any], contract_id: str | None = None) -> Line:
 
 
 def parse_contracts(data: Any) -> list[Contract]:
-    items = data if isinstance(data, list) else pick(data, "contracts", "items", default=None)
+    items = list_under(data, "contracts", "items")
     if not isinstance(items, list):
         raise ApiChanged("getUserContracts does not return a list of contracts.")
     contracts: list[Contract] = []
@@ -303,8 +318,8 @@ def parse_contracts(data: Any) -> list[Contract]:
         if not isinstance(c, dict):
             continue
         cid = str(pick(c, "id", "contractId", "idContract", default=""))
-        pkgs = pick(c, "packages", "packagesList", default=[]) or []
-        lines = [parse_line(p, cid) for p in pkgs if isinstance(p, dict)]
+        pkgs = pick(c, "packages", "packagesList", default=[])
+        lines = [parse_line(p, cid) for p in pkgs if isinstance(p, dict)] if isinstance(pkgs, list) else []
         prepaid = to_bool(pick(c, "isPrepaid", "prepaid"))
         if prepaid is None and lines:
             prepaid = all(line.is_prepaid for line in lines)
@@ -398,8 +413,7 @@ def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
     node = gauge.get(key)
     if not isinstance(node, dict):
         return None
-    cur = node.get("current") or {}
-    ini = node.get("initial") or {}
+    cur, ini = (part if isinstance(part, dict) else {} for part in (node.get("current"), node.get("initial")))
     total = to_gb(ini.get("amount"), ini.get("unit"))
     if not total or total <= 0:
         return None
@@ -616,8 +630,11 @@ class Invoice(Model):
 def parse_invoice(inv: dict[str, Any]) -> Invoice:
     status = to_str(pick(inv, "status", "state"))
     url = to_str(pick(inv, "url", "pdfUrl", "downloadUrl"))
+    raw_details = inv.get("details")
     details = [
-        d.get("url") for d in (inv.get("details") or []) if isinstance(d, dict) and isinstance(d.get("url"), str)
+        detail_url
+        for d in (raw_details if isinstance(raw_details, list) else [])
+        if isinstance(d, dict) and isinstance(detail_url := d.get("url"), str)
     ]
     return Invoice(
         id=to_str(pick(inv, "id", "invoiceId", "number", "invoiceNumber")),
@@ -633,10 +650,10 @@ def parse_invoice(inv: dict[str, Any]) -> Invoice:
 
 
 def parse_invoices(data: Any) -> list[Invoice]:
-    items = data if isinstance(data, list) else pick(data, "invoices", "items", default=None)
-    if items is None:
-        if isinstance(data, dict) and not data:
-            return []
+    items = list_under(data, "invoices", "items")
+    if items is None and data == {}:
+        return []
+    if not isinstance(items, list):
         raise ApiChanged("The invoice list does not have the expected shape.")
     out = [parse_invoice(i) for i in items if isinstance(i, dict)]
     out.sort(key=lambda i: i.date or "", reverse=True)

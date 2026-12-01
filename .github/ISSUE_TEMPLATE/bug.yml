@@ -1,0 +1,85 @@
+name: Bug report
+description: Something does not work or shows wrong data.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. **This issue is public.** Do not paste phone numbers, DNI/NIE, IBAN, names,
+        addresses, emails, cookies, tokens, the uuid or `session.json`. The repository's personal-data check only
+        protects commits, not issues: review everything before you submit it.
+
+        A security problem (for example, the session leaking somewhere) does not go here: see
+        [SECURITY.md](https://github.com/saam-rk/digi-mobil-cli/blob/main/docs/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `digi --version`.
+      placeholder: digimobil-cli 0.1.0 (unofficial)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04…
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal
+      description: The terminal app and shell, and whether you were using the app (`digi`) or a command.
+      placeholder: Windows Terminal + PowerShell 7, iTerm2 + zsh, GNOME Terminal + bash…
+    validations:
+      required: true
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account type
+      description: Invoices have not been checked with a postpaid account yet, so this matters.
+      options:
+        - Prepaid (tarjeta)
+        - Postpaid (contrato)
+        - Both
+        - I do not know / not signed in
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected and what you got instead.
+      placeholder: |
+        I ran `digi usage` and expected … but it showed …
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      description: |
+        The error panel, or the JSON line on stderr with `--json` (it has a `code` and an exit code). If it says
+        "Unexpected error", run it again with `--verbose` and paste **only** the `File "…", line N, in …` lines of the
+        traceback, with your user name in the paths replaced by `<user>`. Leave out the request lines (`GET …`):
+        they contain your phone numbers. Do **not** paste `--raw` output here either.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `digi doctor`
+      description: |
+        It shows versions, the API address, session status and contract and product counts. Replace the entire
+        path on the **Configuration** line with `<redacted>`. If you set `DIGI_API_BASE`, omit the **API** line:
+        it can show the full configured address, not just the host. Review the rest before pasting.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed private paths and custom API addresses, left out the `--verbose` request lines, and checked that there are no phone numbers, DNI, IBAN, cookies or tokens in this issue.
+          required: true

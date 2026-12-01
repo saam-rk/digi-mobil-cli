@@ -2,6 +2,21 @@
 
 ## Unreleased (experiment)
 
+- Before going public. Issue forms for bugs (version, system, terminal, account type and `digi doctor`, with the
+  user name removed), features and anonymized postpaid invoice responses; blank issues are off and vulnerabilities
+  point to `SECURITY.md`. CI pins `actions/checkout` and `astral-sh/setup-uv` by commit SHA, Dependabot updates
+  them weekly and `uv.lock` monthly (one grouped pull request, no major versions), and the test log shows coverage
+  (`pytest-cov`, failing only under 80%). Optional `live` tests (`DIGI_LIVE=1`, never in CI) check the shape of
+  DIGI's real responses with your saved session without printing any value. A social preview image
+  (`docs/assets/social-preview.png`). The README, `AUTHENTICATION.md` and `SECURITY.md` no longer promise `0600`
+  on Windows: there the session file inherits the profile folder's permissions.
+
+- The normalizers tolerate more of what DIGI could send. `{"invoices": []}` (a postpaid contract with no invoices
+  yet) and `{"contracts": []}` are now empty lists instead of `api_changed`; a timestamp out of range is no date
+  instead of a crash; `packages`, `invoices`, invoice `details` or gauge amounts of an unexpected type are skipped
+  (a non-list `invoices` is `api_changed`) instead of `TypeError`/`AttributeError`; and an amount sent as an object
+  or a list is no amount instead of the digits of its text.
+
 - Ready to be public. CI on GitHub Actions (ruff, and the tests on Linux with Python 3.10 and 3.13, Windows and
   macOS). A personal-data check (`.githooks/pii_check.py`) as pre-commit and commit-msg hooks, and over the whole
   tree in CI. The README installs with `uv tool install git+https://github.com/saam-rk/digi-mobil-cli`, says up

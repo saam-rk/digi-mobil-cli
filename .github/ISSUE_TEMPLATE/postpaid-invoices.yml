@@ -1,0 +1,79 @@
+name: Postpaid invoices (help check them)
+description: Have a contract (postpaid) account? Share anonymized invoice responses so the invoice commands can be checked.
+labels: ["help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `digi invoices …` was built from Mi DIGI's website code and tested only with synthetic responses: nobody has
+        checked it with a real postpaid account yet. What helps is the **shape** of DIGI's responses (field names,
+        types, date and amount formats, status values), never your real data.
+
+        **This issue is public and the repository's personal-data check does not protect it.**
+        **Never paste the cookie, the token, the uuid, `session.json` or anything copied from DevTools.**
+
+        ### 1. Get the responses
+
+        With a valid session (`digi auth login`), run these. `--raw` adds DIGI's original response, with secrets and
+        some personal fields already redacted (`«redacted»`), but **not** everything: you still have to anonymize.
+
+        ```bash
+        digi --json --raw invoices list -n 3
+        digi --json --raw invoices last
+        digi --json --raw invoices next
+        ```
+
+        If you have several contracts, add `-c CONTRACT` to pick the postpaid one.
+
+        ### 2. Anonymize (rules from [CONTRIBUTING.md](https://github.com/saam-rk/digi-mobil-cli/blob/main/docs/CONTRIBUTING.md))
+
+        Keep every field name, the nesting, the types (a number stays a number, text stays text) and the format of
+        dates and amounts. Replace the values:
+
+        | What | Replace with |
+        |------|--------------|
+        | Phone numbers | `600000001` |
+        | Names and surnames | `First Last` |
+        | DNI / NIE | `00000000T` |
+        | Emails | `user@example.com` |
+        | Tokens or anything that looks like `eyJ…` | `eyJhbGciOiJIUzI1NiJ9.e30.sig` |
+        | Amounts | round values in the same format (`38,50` → `40,00`) |
+        | Contract and package IDs | `500001`, `9001` |
+        | Invoice IDs and numbers | the same pattern with other digits (`F26-0011` → `F00-0001`) |
+        | IBAN, addresses | delete the value, keep the field with `"…"` |
+
+        Status values (`paid`, `unpaid`…), dates' format and URLs' host and path shape are useful: keep them, but
+        replace any ID inside a URL as above. If a URL has a long query string (`?token=…`, `?sig=…`), replace it
+        with `?…`.
+  - type: textarea
+    id: list
+    attributes:
+      label: "`digi --json --raw invoices list -n 3` (anonymized)"
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: last
+    attributes:
+      label: "`digi --json --raw invoices last` (anonymized)"
+      render: json
+  - type: textarea
+    id: next
+    attributes:
+      label: "`digi --json --raw invoices next` (anonymized)"
+      description: "An error here is useful too (for example `not_found`): paste the JSON error line."
+      render: json
+  - type: textarea
+    id: website
+    attributes:
+      label: What the Mi DIGI website shows
+      description: |
+        For the same invoices: does the status match (paid, pending…)? Is the amount right? Does
+        `digi invoices download` give the same PDF as the website? No amounts needed, just "matches" or what differs.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before submitting
+      options:
+        - label: I anonymized every value as above and there is no cookie, token, uuid, IBAN, address, name or real number in this issue.
+          required: true

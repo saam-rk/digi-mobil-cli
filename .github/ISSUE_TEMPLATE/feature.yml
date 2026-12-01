@@ -1,0 +1,38 @@
+name: Feature request
+description: Suggest a command, a section of the app or an improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The CLI is **read-only** on purpose: it never changes plans, services or payments. Ideas that need to write
+        to your account must follow the safeguards in
+        [ROADMAP.md](https://github.com/saam-rk/digi-mobil-cli/blob/main/docs/ROADMAP.md) and may wait.
+
+        **This issue is public.** Do not paste numbers, DNI, IBAN, cookies or tokens.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task, not the solution. For example "know on which day my data renews from a script".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: The command, option, JSON field or screen you imagine.
+  - type: textarea
+    id: website
+    attributes:
+      label: Where is it on the Mi DIGI website?
+      description: If the website already shows it, which section. That tells us there is an endpoint to read.
+  - type: dropdown
+    id: account
+    attributes:
+      label: Account type
+      options:
+        - Prepaid (tarjeta)
+        - Postpaid (contrato)
+        - Both
+        - Does not matter
