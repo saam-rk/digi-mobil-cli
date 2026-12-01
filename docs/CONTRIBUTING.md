@@ -152,7 +152,9 @@ Have a working session saved before you start (`uv run digi home`), so you can c
    `uv run digi auth status` and `uv run digi home` work. If DIGI's anti-bot protection rejects the window, note it:
    that is a limit, not something to work around.
 4. **Clean-up.** No `digimobil-cli-login-*` folder is left in the temporary folder (`%TEMP%` on Windows, `$TMPDIR`
-   on macOS, `/tmp` on Linux) and no stray browser process stays running.
+   on macOS, `/tmp` on Linux) and no stray browser process stays running. If an antivirus that protects browser
+   profiles keeps the folder (see *Antivirus* in `AUTHENTICATION.md`), the warning must say that its cookies were
+   cleared first; note the antivirus.
 5. **Closing the window.** Start again and close the window by hand: `cancelled`, exit 130, and `digi home` still
    works with the old session. Repeat with `Ctrl+C` in the terminal.
 6. **Timeout.** `uv run digi auth login --timeout 30` and do not sign in: `auth_timeout` (exit 3) after about 30 s,

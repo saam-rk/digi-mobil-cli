@@ -8,7 +8,8 @@ What this module does, and nothing else:
   scripts in it, never fills or submits the form and never hides that the browser is being debugged.
 - Reads the cookies of that profile through the DevTools protocol at the *browser* level (``Storage.getCookies``)
   and keeps only the ones of ``*.digimobil.es``.
-- Closes the browser and deletes the temporary profile.
+- Tries to clear the profile's cookies before closing the browser and deleting the temporary profile. The cookies
+  go first because the deletion can fail (an antivirus that guards browser data may refuse it).
 
 The DevTools endpoint listens on ``127.0.0.1`` on a random port while the window is open. Messages may carry cookie
 values, so nothing received from the browser is ever logged or put in an exception message.
@@ -174,7 +175,7 @@ def cleanup_disclosure(executable: Path) -> str:
             "tries to delete the temporary profile. On Windows, Edge may leave a profile containing your live "
             "session that you cannot delete. Cancel and paste instead to avoid this risk."
         )
-    return tr("deletes the temporary profile.")
+    return tr("clears its cookies and tries to delete the temporary profile.")
 
 
 # -- DevTools protocol over a minimal WebSocket ----------------------------------------------------------------
@@ -331,6 +332,7 @@ class BrowserWindow:
         sweep_stale_profiles()
         self.profile = Path(tempfile.mkdtemp(prefix=PROFILE_PREFIX))
         self.leftover: Path | None = None
+        self.cookies_cleared = False  # reported only after a confirmed wipe and a clean exit
         self._conn: Connection | None = None
         self._seen_page = False
         self._closed = False
@@ -413,15 +415,24 @@ class BrowserWindow:
         with contextlib.suppress(Exception):
             atexit.unregister(self.close)
         if self._conn is not None:
+            # Clear cookies before closing in case the profile cannot be deleted afterwards.
+            # Only possible while the browser runs; a refused call raises WindowClosed and leaves the flag unset.
+            with contextlib.suppress(WindowClosed, OSError):
+                self._conn.call("Storage.clearCookies")
+                self.cookies_cleared = True
             with contextlib.suppress(WindowClosed, OSError):
                 self._conn.call("Browser.close")
             self._conn.close()
         for stop in (None, self.proc.terminate, self.proc.kill):
             if stop is not None:
+                # A browser stopped by force may not have written the cleared cookies to disk: do not claim it.
+                self.cookies_cleared = False
                 with contextlib.suppress(OSError):
                     stop()
             try:
-                self.proc.wait(timeout=5)
+                if self.proc.wait(timeout=5) != 0:
+                    # Even without terminate/kill, a crash may prevent the wipe from reaching disk.
+                    self.cookies_cleared = False
                 break
             except subprocess.TimeoutExpired:
                 continue
