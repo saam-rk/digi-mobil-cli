@@ -83,9 +83,9 @@ asks you to paste the session as before. There is no flag to skip the consent qu
   cannot delete the temporary profile (on Windows, access is denied to the files in its `Default` folder, even
   after a restart). This was seen on a Windows 11 computer running ESET Smart Security Premium, where the same
   folder of the person's own Chrome and Edge profiles was also unreadable. Pausing ESET's protection was not enough
-  and File Explorer could not delete the folder either. The likely setting is ESET's **Enhanced data protection**
-  (Advanced setup > Protections > Browser protection > Safe Banking & Browsing), which keeps other applications out
-  of browser profile folders. The CLI does not try to get around it: turn that setting off for a moment to delete
+  and File Explorer could not delete the folder either. Turning off the Safe Banking & Browsing protection (Advanced
+  setup > Protections > Browser protection), which includes **Enhanced data protection** for browser profile
+  folders, let the leftovers be deleted. The CLI does not try to get around it: turn it off for a moment to delete
   the leftovers, then back on, or use `digi auth login --paste`.
 - **Edge.** On Windows, Edge is available **only by explicit request** (`DIGI_BROWSER`). Both the CLI and the app
   warn before opening it that a profile containing a live session may remain and you may not be able to delete it.
