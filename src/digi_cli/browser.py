@@ -8,9 +8,8 @@ What this module does, and nothing else:
   scripts in it, never fills or submits the form and never hides that the browser is being debugged.
 - Reads the cookies of that profile through the DevTools protocol at the *browser* level (``Storage.getCookies``)
   and keeps only the ones of ``*.digimobil.es``.
-- Clears the profile's cookies, closes the browser and deletes the temporary profile. The cookies go first because
-  the deletion can fail (an antivirus that guards browser data may refuse it): what stays on disk then holds no
-  session cookie.
+- Tries to clear the profile's cookies before closing the browser and deleting the temporary profile. The cookies
+  go first because the deletion can fail (an antivirus that guards browser data may refuse it).
 
 The DevTools endpoint listens on ``127.0.0.1`` on a random port while the window is open. Messages may carry cookie
 values, so nothing received from the browser is ever logged or put in an exception message.
@@ -333,7 +332,7 @@ class BrowserWindow:
         sweep_stale_profiles()
         self.profile = Path(tempfile.mkdtemp(prefix=PROFILE_PREFIX))
         self.leftover: Path | None = None
-        self.cookies_cleared = False  # set by close() once the browser confirmed it
+        self.cookies_cleared = False  # reported only after a confirmed wipe and a clean exit
         self._conn: Connection | None = None
         self._seen_page = False
         self._closed = False
@@ -416,7 +415,7 @@ class BrowserWindow:
         with contextlib.suppress(Exception):
             atexit.unregister(self.close)
         if self._conn is not None:
-            # Before closing: if the profile cannot be deleted afterwards, it must not keep the session cookies.
+            # Clear cookies before closing in case the profile cannot be deleted afterwards.
             # Only possible while the browser runs; a refused call raises WindowClosed and leaves the flag unset.
             with contextlib.suppress(WindowClosed, OSError):
                 self._conn.call("Storage.clearCookies")
@@ -431,7 +430,9 @@ class BrowserWindow:
                 with contextlib.suppress(OSError):
                     stop()
             try:
-                self.proc.wait(timeout=5)
+                if self.proc.wait(timeout=5) != 0:
+                    # Even without terminate/kill, a crash may prevent the wipe from reaching disk.
+                    self.cookies_cleared = False
                 break
             except subprocess.TimeoutExpired:
                 continue

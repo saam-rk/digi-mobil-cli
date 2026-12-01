@@ -559,6 +559,38 @@ def test_a_browser_stopped_by_force_is_not_reported_as_wiped(monkeypatch: pytest
     assert not window.cookies_cleared
 
 
+def test_a_browser_that_crashes_after_accepting_the_wipe_is_not_reported_as_wiped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(msg: dict[str, Any]) -> dict[str, Any] | None:
+        if msg["method"] == "Browser.close":
+            return None  # the connection drops before Browser.close can reply
+        return {"id": msg["id"], "result": {}}
+
+    server = FakeDevTools(handler)
+
+    class Crashed(FakeProcess):
+        def wait(self, timeout: float | None = None) -> int:
+            self.returncode = 1
+            return self.returncode
+
+        def terminate(self) -> None:
+            pytest.fail("the browser already exited")
+
+        kill = terminate
+
+    def spawn(args: list[str]) -> FakeProcess:
+        profile = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
+        (profile / "DevToolsActivePort").write_text(f"{server.port}\n{server.path}\n")
+        return Crashed()
+
+    monkeypatch.setattr(browser, "_spawn", spawn)
+    with browser.open_window(Path("chrome"), config.WEB_LOGIN_URL) as window:
+        pass
+    assert [m["method"] for m in server.received] == ["Storage.clearCookies", "Browser.close"]
+    assert not window.cookies_cleared
+
+
 def test_window_refuses_anything_but_mi_digi() -> None:
     with pytest.raises(Exception, match="Only Mi DIGI"):
         browser.BrowserWindow(Path("chrome"), "https://example.com/login")

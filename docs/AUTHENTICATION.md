@@ -75,10 +75,10 @@ asks you to paste the session as before. There is no flag to skip the consent qu
 - **Clean-up.** Before closing the window, the CLI asks the browser to clear the cookies of the temporary profile.
   The profile (`digimobil-cli-login-*` in the system temporary folder) is then deleted, whatever the outcome; if
   it cannot be deleted the CLI prints its path on stderr (also with `--json`) and the app shows a notification:
-  delete it yourself. The warning says when the cookies were cleared first; if they were not (you closed the window
-  yourself, the browser refused or had to be stopped by force), the profile may hold a live session. Only cookies
-  are cleared, not other site data. A profile left by a crash is deleted on the next run once it is older than two
-  hours.
+  delete it yourself. The warning only reports the wipe if the browser confirmed it and exited cleanly. If the wipe
+  could not be confirmed (for example, the browser was already closed, refused the request, or crashed), the profile
+  may hold a live session. Only cookies are cleared, not other site data. A profile left by a crash is deleted on the
+  next run once it is older than two hours.
 - **Antivirus.** Some antivirus programs seem to protect browser profiles from every other program, so the CLI
   cannot delete the temporary profile (on Windows, access is denied to the files in its `Default` folder, even
   after a restart). This was seen on a Windows 11 computer running ESET Smart Security Premium, where the same
