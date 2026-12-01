@@ -210,7 +210,21 @@ not push further.
 }
 ```
 
-`0600` permissions on Linux/macOS. Writing is atomic (temporary file and `rename`) and protected by a lock file.
+Who can read it depends on the system:
+
+- **Linux and macOS:** the file is created with `0600` (only your user) and set to `0600` again after every save.
+  The folder is created with your usual `umask` (often `0755`): other users can see that `session.json` exists but
+  cannot read it. `digi doctor` warns if the file has become readable by others.
+- **Windows:** `chmod` only toggles the read-only attribute there, so the CLI does not call it and does not change any
+  permission. The file inherits the permissions (ACL) of `%APPDATA%\digimobil-cli`, which by default come from your
+  profile: full control for your user, `SYSTEM` and the `Administrators` group, nothing for other users. So an
+  administrator account, or a program running as one, can read it. `digi doctor` does not check it (it shows
+  `not applicable on Windows`). With a roaming profile on a company domain, Windows also copies `%APPDATA%` to the
+  domain's server when you sign out.
+- **`DIGI_CONFIG_DIR`:** on Windows the file gets whatever permissions that folder has; on Linux/macOS it is still
+  `0600`, but the folder is not made private. Point it to a folder only you can read.
+
+Writing is atomic (temporary file and `rename`) and protected by a lock file.
 
 ## Environment variables (agents / CI)
 

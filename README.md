@@ -138,8 +138,9 @@ Step by step, with every limit: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.m
 - **Read-only.** It only reads: it never changes plans, services or payments in your account.
 - **Calm with DIGI's servers.** Requests are spaced out, never sent in parallel, and only made when you open a
   section or press `r`. If DIGI blocks or rate-limits (403, 429, captcha), it stops and does not retry.
-- **Your data stays on your computer.** The session is saved in your user folder with `0600` permissions and only
-  sent to `*.digimobil.es`. The token is never printed, `--verbose` redacts secrets, and the DNI and PUK are masked
+- **Your data stays on your computer.** The session is saved in your user folder, where other users cannot read it
+  (`0600` on Linux and macOS; on Windows it inherits the folder's permissions: you, administrators and the system),
+  and it is only sent to `*.digimobil.es`. The token is never printed, `--verbose` redacts secrets, and the DNI and PUK are masked
   by default.
 - **One data layer, two faces.** The app and the commands use the same client: everything you see in the app is
   also available as a command with stable JSON output.
