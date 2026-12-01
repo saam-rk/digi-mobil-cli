@@ -270,6 +270,9 @@ uv run ruff check . && uv run ruff format --check .
 uv run python scripts/render_demo.py     # regenerates the screenshots in docs/assets
 ```
 
+`docs/assets/social-preview.png`, the image shown when the repository link is shared, is a 1280×640 capture of
+`tui-home.svg` made by hand: redo it if that screenshot changes.
+
 Before a PR, read [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md): no real personal data in fixtures, issues or
 screenshots.
 
