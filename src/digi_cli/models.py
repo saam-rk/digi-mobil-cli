@@ -306,8 +306,8 @@ def parse_contracts(data: Any) -> list[Contract]:
         if not isinstance(c, dict):
             continue
         cid = str(pick(c, "id", "contractId", "idContract", default=""))
-        pkgs = pick(c, "packages", "packagesList", default=[]) or []
-        lines = [parse_line(p, cid) for p in pkgs if isinstance(p, dict)]
+        pkgs = pick(c, "packages", "packagesList", default=[])
+        lines = [parse_line(p, cid) for p in pkgs if isinstance(p, dict)] if isinstance(pkgs, list) else []
         prepaid = to_bool(pick(c, "isPrepaid", "prepaid"))
         if prepaid is None and lines:
             prepaid = all(line.is_prepaid for line in lines)
@@ -401,8 +401,7 @@ def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
     node = gauge.get(key)
     if not isinstance(node, dict):
         return None
-    cur = node.get("current") or {}
-    ini = node.get("initial") or {}
+    cur, ini = (part if isinstance(part, dict) else {} for part in (node.get("current"), node.get("initial")))
     total = to_gb(ini.get("amount"), ini.get("unit"))
     if not total or total <= 0:
         return None
@@ -619,8 +618,11 @@ class Invoice(Model):
 def parse_invoice(inv: dict[str, Any]) -> Invoice:
     status = to_str(pick(inv, "status", "state"))
     url = to_str(pick(inv, "url", "pdfUrl", "downloadUrl"))
+    raw_details = inv.get("details")
     details = [
-        d.get("url") for d in (inv.get("details") or []) if isinstance(d, dict) and isinstance(d.get("url"), str)
+        d.get("url")
+        for d in (raw_details if isinstance(raw_details, list) else [])
+        if isinstance(d, dict) and isinstance(d.get("url"), str)
     ]
     return Invoice(
         id=to_str(pick(inv, "id", "invoiceId", "number", "invoiceNumber")),
@@ -640,6 +642,8 @@ def parse_invoices(data: Any) -> list[Invoice]:
     if items is None:
         if isinstance(data, dict) and not data:
             return []
+        raise ApiChanged("The invoice list does not have the expected shape.")
+    if not isinstance(items, list):
         raise ApiChanged("The invoice list does not have the expected shape.")
     out = [parse_invoice(i) for i in items if isinstance(i, dict)]
     out.sort(key=lambda i: i.date or "", reverse=True)

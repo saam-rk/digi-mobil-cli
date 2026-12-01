@@ -327,3 +327,33 @@ def test_real_prepaid_topups_keep_the_channel() -> None:
         ("2026-11-14", 7.0, "BancoWEB"),
         ("2026-10-29", 5.0, "BancoWEB"),
     ]
+
+
+@pytest.mark.parametrize("packages", [5, True, "x", {"id": "9001"}])
+def test_contract_with_packages_that_are_not_a_list_has_no_lines(packages) -> None:
+    [contract] = parse_contracts([{"id": "500001", "packages": packages}])
+    assert contract.lines == []
+
+
+@pytest.mark.parametrize("items", [5, True, "abc", {"id": "F26-0001"}])
+def test_invoices_that_are_not_a_list_are_an_api_change(items) -> None:
+    with pytest.raises(ApiChanged):
+        parse_invoices({"invoices": items})
+
+
+@pytest.mark.parametrize("details", [5, "x", {"url": "https://midigi-backend-es.digimobil.es/v2/x"}])
+def test_invoice_details_that_are_not_a_list_are_ignored(details) -> None:
+    [inv] = parse_invoices([{"id": "F26-0001", "price": "10,00", "details": details}])
+    assert inv.detail_urls == []
+    assert inv.amount_eur == 10.0
+
+
+@pytest.mark.parametrize("bad", ["5", [1], 7])
+def test_gauge_amounts_that_are_not_objects_are_ignored(bad) -> None:
+    line = parse_contracts(body("contracts.json", "getUserContracts"))[0].lines[0]
+    gauge = {
+        "product": {"initial": {"amount": 10, "unit": "GB"}, "current": bad},
+        "rollovered": {"initial": bad, "current": {"amount": 1, "unit": "GB"}},
+    }
+    usage = parse_usage({"subscriber": {"gauge": gauge}}, line, today=date(2026, 11, 15))
+    assert [(b.kind, b.remaining_gb, b.total_gb) for b in usage.buckets] == [("product", 0.0, 10.0)]
