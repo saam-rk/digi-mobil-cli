@@ -669,8 +669,8 @@ MESSAGES: dict[str, str] = {
     "Off: it can expire even while you use the app": "Desactivado: puede caducar aunque estés usando la app",
     "Up to {time} without activity": "Hasta {time} sin actividad",
     "default": "por defecto",
-    "The open app renews your session about every 10 minutes, until this long passes without a "
-    "key, click or scroll. Then the session ends within 15 minutes.": (
+    "The open app renews your session about every 10 minutes, until this long passes with no key "
+    "press, click or scroll. Then the session ends within 15 minutes.": (
         "La app abierta renueva tu sesión cada 10 minutos, más o menos, hasta que pasa este tiempo sin pulsar una "
         "tecla, hacer clic ni desplazarte. Después, la sesión termina en un máximo de 15 minutos."
     ),

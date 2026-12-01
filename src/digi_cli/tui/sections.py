@@ -1269,8 +1269,8 @@ class SettingsSection(Section):
             yield Static(
                 Text(
                     tr(
-                        "The open app renews your session about every 10 minutes, until this long passes without a "
-                        "key, click or scroll. Then the session ends within 15 minutes."
+                        "The open app renews your session about every 10 minutes, until this long passes with no key "
+                        "press, click or scroll. Then the session ends within 15 minutes."
                     ),
                     style="muted",
                 ),
