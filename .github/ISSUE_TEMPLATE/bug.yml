@@ -61,8 +61,9 @@ body:
       label: Error output
       description: |
         The error panel, or the JSON line on stderr with `--json` (it has a `code` and an exit code). If it says
-        "Unexpected error", run it again with `--verbose` and paste the traceback: it lists only files and lines,
-        never DIGI's data. Do **not** paste `--raw` output here: it may contain your line numbers.
+        "Unexpected error", run it again with `--verbose` and paste **only** the `File "…", line N, in …` lines of the
+        traceback, with your user name in the paths replaced by `<user>`. Leave out the request lines (`GET …`):
+        they contain your phone numbers. Do **not** paste `--raw` output here either.
       render: text
   - type: textarea
     id: doctor
@@ -80,5 +81,5 @@ body:
     attributes:
       label: Before submitting
       options:
-        - label: I removed my user name from the `digi doctor` output and there are no numbers, DNI, IBAN, cookies or tokens in this issue.
+        - label: I replaced my user name in the `digi doctor` output and in any paths, left out the `--verbose` request lines, and there are no numbers, DNI, IBAN, cookies or tokens in this issue.
           required: true
