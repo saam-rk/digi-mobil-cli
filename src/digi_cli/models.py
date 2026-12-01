@@ -54,6 +54,18 @@ def pick(data: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
+def list_under(data: Any, *keys: str) -> Any:
+    """``data`` if it is a list, else the value of the first of ``keys`` present (an empty list included, unlike
+    ``pick``), else None."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        for key in keys:
+            if data.get(key) is not None:
+                return data[key]
+    return None
+
+
 def to_str(v: Any) -> str | None:
     return None if v is None else str(v).strip() or None
 
@@ -300,7 +312,7 @@ def parse_line(p: dict[str, Any], contract_id: str | None = None) -> Line:
 
 
 def parse_contracts(data: Any) -> list[Contract]:
-    items = data if isinstance(data, list) else pick(data, "contracts", "items", default=None)
+    items = list_under(data, "contracts", "items")
     if not isinstance(items, list):
         raise ApiChanged("getUserContracts does not return a list of contracts.")
     contracts: list[Contract] = []
@@ -640,11 +652,9 @@ def parse_invoice(inv: dict[str, Any]) -> Invoice:
 
 
 def parse_invoices(data: Any) -> list[Invoice]:
-    items = data if isinstance(data, list) else pick(data, "invoices", "items", default=None)
-    if items is None:
-        if isinstance(data, dict) and not data:
-            return []
-        raise ApiChanged("The invoice list does not have the expected shape.")
+    items = list_under(data, "invoices", "items")
+    if items is None and data == {}:
+        return []
     if not isinstance(items, list):
         raise ApiChanged("The invoice list does not have the expected shape.")
     out = [parse_invoice(i) for i in items if isinstance(i, dict)]

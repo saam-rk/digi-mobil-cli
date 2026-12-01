@@ -344,7 +344,14 @@ def test_invoices_that_are_not_a_list_are_an_api_change(items) -> None:
         parse_invoices({"invoices": items})
 
 
-@pytest.mark.parametrize("details", [5, "x", {"url": "https://midigi-backend-es.digimobil.es/v2/x"}])
+def test_an_empty_list_inside_the_envelope_is_no_rows_not_an_api_change() -> None:
+    # A new postpaid contract has no invoices yet: DIGI's envelope is still there, with an empty list.
+    assert parse_invoices({"invoices": []}) == []
+    assert parse_invoices({"items": []}) == []
+    assert parse_contracts({"contracts": []}) == []
+
+
+@pytest.mark.parametrize("details",[5, "x", {"url": "https://midigi-backend-es.digimobil.es/v2/x"}])
 def test_invoice_details_that_are_not_a_list_are_ignored(details) -> None:
     [inv] = parse_invoices([{"id": "F26-0001", "price": "10,00", "details": details}])
     assert inv.detail_urls == []
