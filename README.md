@@ -13,6 +13,9 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 
 `uv` · `read-only` · **unofficial**
 
+<sub>Inspired by [vodafone-cli](https://github.com/luisgonzaleznf/vodafone-cli),
+[alsa-cli](https://github.com/ahorrandocon20/alsa-cli) and [renfe-cli](https://github.com/luisgonzaleznf/renfe-cli).</sub>
+
 </div>
 
 ---
