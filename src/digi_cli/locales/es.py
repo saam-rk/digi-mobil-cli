@@ -265,10 +265,13 @@ MESSAGES: dict[str, str] = {
         "Puede que DIGI haya cambiado su API. Revisa la respuesta con `digi raw` y abre una incidencia (sin datos "
         "personales)."
     ),
-    "DIGI blocked or rate-limited the request. The CLI does not retry or try to bypass the protection: wait a while "
-    "and use the website if you need it right now.": (
-        "DIGI ha bloqueado o limitado la petición. La CLI no reintenta ni intenta saltarse la protección: espera un "
-        "rato y usa la web si lo necesitas ya."
+    "digi does not retry or try to get around the block; if you need it now, use the website.": (
+        "digi no reintenta ni intenta saltarse el bloqueo; si lo necesitas ya, usa la web."
+    ),
+    "digi does not retry or try to get around the block. "
+    "Wait before trying again, or use the website if you need it now.": (
+        "digi no reintenta ni intenta saltarse el bloqueo. Espera antes de volver a intentarlo o, "
+        "si lo necesitas ya, usa la web."
     ),
     # -- login.py -------------------------------------------------------------------------------------------------
     "Paste the full Cookie header instead: Network → a GET request to midigi-backend-es → Request Headers → cookie.": (
@@ -427,10 +430,8 @@ MESSAGES: dict[str, str] = {
     "Hello, {name}! Session imported.": "¡Hola, {name}! Sesión importada.",
     "Hello! Session imported.": "¡Hola! Sesión importada.",
     # -- tui/screens.py -------------------------------------------------------------------------------------------
-    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window\n"
-    "with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen "
-    "continues\n"
-    "by itself.\n\n"
+    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]): sign in on Mi DIGI as "
+    "usual (2FA and captcha included) and this screen continues by itself.\n\n"
     "[bold]No browser on this computer?[/] Paste the session instead:\n"
     "[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).\n"
     "[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to\n"
@@ -438,9 +439,8 @@ MESSAGES: dict[str, str] = {
     "[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this "
     "computer.\n\n"
     "[muted]The app never asks for your password or tries to get around the captcha.[/]": (
-        "[bold]Recomendado:[/] [digi.accent]Acceder con navegador[/] ([digi.accent]ctrl+b[/]). Se abre una "
-        "ventana aparte con un perfil vacío en Mi DIGI: inicia sesión ahí como siempre (2FA y captcha incluidos) y "
-        "esta pantalla sigue sola.\n\n"
+        "[bold]Recomendado:[/] [digi.accent]Acceder con navegador[/] ([digi.accent]ctrl+b[/]): inicia sesión en "
+        "Mi DIGI como siempre (2FA y captcha incluidos) y esta pantalla sigue sola.\n\n"
         "[bold]¿No hay navegador en este ordenador?[/] Pega la sesión:\n"
         "[bold]1.[/] Inicia sesión en Mi DIGI en cualquier navegador ([digi.accent]Abrir Mi DIGI[/] abre el "
         "habitual).\n"
@@ -504,9 +504,7 @@ MESSAGES: dict[str, str] = {
     "Move and open in the menu, the tables and the lists": "Moverse y abrir en el menú, las tablas y las listas",
     "Move between the menu and the content": "Pasar del menú al contenido y al revés",
     "Back to the menu": "Volver al menú",
-    "Refresh: ask DIGI again (the data does not refresh by itself)": (
-        "Actualizar: preguntar de nuevo a DIGI (los datos no se actualizan solos)"
-    ),
+    "Refresh (the data never updates by itself)": "Actualizar (los datos nunca se actualizan solos)",
     "The session comes from DIGI_TOKEN: a renewal would not be saved anywhere.": (
         "La sesión viene de DIGI_TOKEN: una renovación no se guardaría en ningún sitio."
     ),
@@ -521,9 +519,7 @@ MESSAGES: dict[str, str] = {
     "Read-only: the app never changes anything in your DIGI account.": (
         "Solo lectura: la app nunca cambia nada en tu cuenta de DIGI."
     ),
-    "Scripts and agents: every section is also a command, e.g. digi usage --json": (
-        "Scripts y agentes: cada sección es también un comando, p. ej. digi usage --json"
-    ),
+    "Every section is also a command: digi usage --json": "Cada sección es también un comando: digi usage --json",
     "Keyboard": "Teclado",
     "Cancel": "Cancelar",
     "Confirm": "Confirmar",
@@ -678,12 +674,10 @@ MESSAGES: dict[str, str] = {
     "Off: it can expire even while you use the app": "Desactivado: puede caducar aunque estés usando la app",
     "Up to {time} without activity": "Hasta {time} sin actividad",
     "default": "por defecto",
-    "While the app is open, it renews your Mi DIGI session shortly before it ends (one request "
-    "about every 10 minutes). Renewal stops once you've gone this long without pressing a key, "
-    "clicking or scrolling. After that, the session ends within 15 minutes.": (
-        "Mientras la app está abierta, renueva tu sesión de Mi DIGI poco antes de que termine (una petición "
-        "cada 10 minutos, más o menos). La renovación se detiene cuando pasa este tiempo sin pulsar una tecla, "
-        "hacer clic ni desplazarte con el ratón. Después, la sesión termina en un máximo de 15 minutos."
+    "The open app renews your session about every 10 minutes, until this long passes with no key "
+    "press, click or scroll. Then the session ends within 15 minutes.": (
+        "La app abierta renueva tu sesión cada 10 minutos, más o menos, hasta que pasa este tiempo sin pulsar una "
+        "tecla, hacer clic ni desplazarte. Después, la sesión termina en un máximo de 15 minutos."
     ),
     "Automatic: the first line of each kind": "Automática: la primera línea de cada tipo",
     "Automatic: the first contract": "Automático: el primer contrato",

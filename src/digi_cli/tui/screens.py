@@ -28,17 +28,15 @@ if TYPE_CHECKING:
     from digi_cli.tui.app import DigiApp
 
 GUIDE = i18n.mark(
-    """[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window
-with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues
-by itself.
-
-[bold]No browser on this computer?[/] Paste the session instead:
-[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).
-[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to
-   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.
-[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer.
-
-[muted]The app never asks for your password or tries to get around the captcha.[/]"""
+    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]): sign in on Mi DIGI as "
+    "usual (2FA and captcha included) and this screen continues by itself.\n\n"
+    "[bold]No browser on this computer?[/] Paste the session instead:\n"
+    "[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).\n"
+    "[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to\n"
+    "   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.\n"
+    "[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer."
+    "\n\n"
+    "[muted]The app never asks for your password or tries to get around the captcha.[/]"
 )
 
 CONSENT = i18n.mark(
@@ -349,7 +347,7 @@ HELP_KEYS = [
     ("↑ ↓  enter", i18n.mark("Move and open in the menu, the tables and the lists")),
     ("tab", i18n.mark("Move between the menu and the content")),
     ("esc", i18n.mark("Back to the menu")),
-    ("r", i18n.mark("Refresh: ask DIGI again (the data does not refresh by itself)")),
+    ("r", i18n.mark("Refresh (the data never updates by itself)")),
     ("d / o", i18n.mark("Invoices: download the PDF / open the last one")),
     ("p", i18n.mark("Services & PUK: show or hide the PUK")),
     ("0", i18n.mark("Settings: language, default line and contract")),
@@ -378,7 +376,7 @@ class HelpScreen(ModalScreen[None]):
             keys,
             Text(""),
             Text(tr("Read-only: the app never changes anything in your DIGI account."), style="muted"),
-            Text(tr("Scripts and agents: every section is also a command, e.g. digi usage --json"), style="muted"),
+            Text(tr("Every section is also a command: digi usage --json"), style="muted"),
         )
         with Vertical(id="help-card"):
             yield Static(Text(f" {tr('Keyboard')} ", style="digi.title"), classes="modal-title")
