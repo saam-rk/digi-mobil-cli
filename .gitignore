@@ -7,6 +7,10 @@ dist/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
 
 # Secrets and personal data: NEVER in the repo
 session.json
