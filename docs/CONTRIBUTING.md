@@ -66,6 +66,31 @@ The code is written in English. Every text a person reads goes through `digi_cli
 
 Write commands must follow the safeguards in `ROADMAP.md`.
 
+## Live tests (optional, against DIGI)
+
+`tests/test_live.py` checks that the normalizers still understand DIGI's real responses: the parsers must not fail
+and key fields (ids, dates, amounts, buckets, allowances) must not come back empty. They are marked `live` and are
+skipped unless you set `DIGI_LIVE=1`; CI never runs them (they are also skipped when `CI` is set).
+
+```bash
+uv run digi auth login                       # sessions last 15 minutes: sign in right before
+DIGI_LIVE=1 uv run pytest -m live -rs        # macOS/Linux
+```
+
+```powershell
+$env:DIGI_LIVE = "1"; uv run pytest -m live -rs; Remove-Item Env:DIGI_LIVE   # Windows (PowerShell)
+```
+
+- They use your saved session (or `DIGI_TOKEN`/`DIGI_UUID`/`DIGI_COOKIE`, or `DIGI_CONFIG_DIR`, as the CLI does)
+  and never change or save it. No session, or an expired one, skips them with a message saying so.
+- Only read-only endpoints (contracts, account, usage, services, invoices or top-ups, notifications); never the
+  PUK or a PDF. About ten requests through one client with the CLI's normal pacing. If DIGI blocks or
+  rate-limits (`blocked`), the run stops at once.
+- They never print, log or save a real value: a failure names only the field and the type it got
+  (`usage[0].billing_end is empty (NoneType)`) and an unexpected exception only by its class name. Do not run
+  them with `-l`/`--showlocals` (it prints the responses), and if one fails, report the failure line, not data.
+- A test about a product you do not have (postpaid invoices on a prepaid account, for example) is skipped.
+
 ## Manual tests of the browser sign-in
 
 The automated tests never start a real browser or contact DIGI. Changes to `browser.py`, `login.py`, `commands/auth.py`

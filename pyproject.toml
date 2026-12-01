@@ -50,6 +50,9 @@ packages = ["src/digi_cli"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "live: calls the real Mi DIGI API with your saved session; skipped unless DIGI_LIVE=1 (see docs/CONTRIBUTING.md)",
+]
 
 [tool.ruff]
 line-length = 120
