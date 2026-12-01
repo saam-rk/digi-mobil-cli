@@ -64,7 +64,9 @@ def parse_number(v: Any) -> float | None:
         return None
     if isinstance(v, (int, float)):
         return float(v)
-    s = re.sub(r"[^\d,.\-]", "", str(v))
+    if not isinstance(v, str):
+        return None  # a dict or list would otherwise become the digits of its text: {"id": 3, "n": 7} → 37
+    s = re.sub(r"[^\d,.\-]", "", v)
     if not s or s in "-.,":
         return None
     if "," in s and "." in s:

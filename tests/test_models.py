@@ -36,6 +36,9 @@ def body(name: str, key: str | None = None):
         ("38,50 €", 38.5),
         (None, None),
         ("", None),
+        ({"id": 3, "n": 7}, None),
+        (["12,50"], None),
+        (True, None),
     ],
 )
 def test_parse_number(raw, expected) -> None:
