@@ -7,6 +7,7 @@ import hashlib
 import json
 import socket
 import struct
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -532,6 +533,30 @@ def test_a_refused_cookie_wipe_is_not_reported_as_done(monkeypatch: pytest.Monke
         pass
     assert not window.cookies_cleared
     assert [m["method"] for m in server.received][-1] == "Browser.close"  # the close still happens
+
+
+def test_a_browser_stopped_by_force_is_not_reported_as_wiped(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = FakeDevTools(lambda msg: {"id": msg["id"], "result": {}})
+
+    class Stubborn(FakeProcess):
+        waits = 0
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.waits += 1
+            if self.waits == 1:  # ignores Browser.close, stops once terminated
+                raise subprocess.TimeoutExpired("chrome", timeout or 0)
+            return super().wait(timeout)
+
+    def spawn(args: list[str]) -> FakeProcess:
+        profile = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
+        (profile / "DevToolsActivePort").write_text(f"{server.port}\n{server.path}\n")
+        return Stubborn()
+
+    monkeypatch.setattr(browser, "_spawn", spawn)
+    with browser.open_window(Path("chrome"), config.WEB_LOGIN_URL) as window:
+        pass
+    assert "Storage.clearCookies" in [m["method"] for m in server.received]
+    assert not window.cookies_cleared
 
 
 def test_window_refuses_anything_but_mi_digi() -> None:

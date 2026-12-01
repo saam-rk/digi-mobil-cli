@@ -426,6 +426,8 @@ class BrowserWindow:
             self._conn.close()
         for stop in (None, self.proc.terminate, self.proc.kill):
             if stop is not None:
+                # A browser stopped by force may not have written the cleared cookies to disk: do not claim it.
+                self.cookies_cleared = False
                 with contextlib.suppress(OSError):
                     stop()
             try:
