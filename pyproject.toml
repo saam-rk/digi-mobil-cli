@@ -36,6 +36,7 @@ digi = "digi_cli.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
+    "pytest-cov>=5",
     "ruff>=0.6",
 ]
 

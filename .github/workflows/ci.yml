@@ -52,4 +52,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest
+      # Coverage report in the log. The floor sits well below the current total (90%) so it only catches a big drop.
+      - run: uv run pytest --cov=digi_cli --cov-report=term --cov-fail-under=80
