@@ -28,17 +28,15 @@ if TYPE_CHECKING:
     from digi_cli.tui.app import DigiApp
 
 GUIDE = i18n.mark(
-    """[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window
-with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen continues
-by itself.
-
-[bold]No browser on this computer?[/] Paste the session instead:
-[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).
-[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to
-   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.
-[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer.
-
-[muted]The app never asks for your password or tries to get around the captcha.[/]"""
+    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]): sign in on Mi DIGI as "
+    "usual (2FA and captcha included) and this screen continues by itself.\n\n"
+    "[bold]No browser on this computer?[/] Paste the session instead:\n"
+    "[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).\n"
+    "[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to\n"
+    "   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.\n"
+    "[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this computer."
+    "\n\n"
+    "[muted]The app never asks for your password or tries to get around the captcha.[/]"
 )
 
 CONSENT = i18n.mark(

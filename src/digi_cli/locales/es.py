@@ -427,10 +427,8 @@ MESSAGES: dict[str, str] = {
     "Hello, {name}! Session imported.": "¡Hola, {name}! Sesión importada.",
     "Hello! Session imported.": "¡Hola! Sesión importada.",
     # -- tui/screens.py -------------------------------------------------------------------------------------------
-    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]). A separate window\n"
-    "with an empty profile opens on Mi DIGI: sign in there as usual (2FA and captcha included) and this screen "
-    "continues\n"
-    "by itself.\n\n"
+    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]): sign in on Mi DIGI as "
+    "usual (2FA and captcha included) and this screen continues by itself.\n\n"
     "[bold]No browser on this computer?[/] Paste the session instead:\n"
     "[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).\n"
     "[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to\n"
@@ -438,9 +436,8 @@ MESSAGES: dict[str, str] = {
     "[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this "
     "computer.\n\n"
     "[muted]The app never asks for your password or tries to get around the captcha.[/]": (
-        "[bold]Recomendado:[/] [digi.accent]Acceder con navegador[/] ([digi.accent]ctrl+b[/]). Se abre una "
-        "ventana aparte con un perfil vacío en Mi DIGI: inicia sesión ahí como siempre (2FA y captcha incluidos) y "
-        "esta pantalla sigue sola.\n\n"
+        "[bold]Recomendado:[/] [digi.accent]Acceder con navegador[/] ([digi.accent]ctrl+b[/]): inicia sesión en "
+        "Mi DIGI como siempre (2FA y captcha incluidos) y esta pantalla sigue sola.\n\n"
         "[bold]¿No hay navegador en este ordenador?[/] Pega la sesión:\n"
         "[bold]1.[/] Inicia sesión en Mi DIGI en cualquier navegador ([digi.accent]Abrir Mi DIGI[/] abre el "
         "habitual).\n"
