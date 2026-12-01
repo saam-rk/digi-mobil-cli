@@ -727,7 +727,7 @@ MESSAGES: dict[str, str] = {
     "Contract {number}": "Contrato {number}",
     "unknown": "desconocido",
     "inactive": "inactivo",
-    "Your Mi DIGI in the terminal": "Tu Mi DIGI en la terminal",
+    "Mi DIGI in the terminal": "Mi DIGI en la terminal",
     "usage · invoices · lines · top-ups": "consumo · facturas · líneas · recargas",
     "unofficial client": "cliente no oficial",
     "exit {code}": "salida {code}",
