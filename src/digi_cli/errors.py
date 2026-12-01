@@ -90,8 +90,6 @@ class Blocked(DigiError):
     def __init__(self, message: str, **kw: Any):
         kw.setdefault(
             "hint",
-            tr(
-                "Wait a while: digi does not retry or try to get around the block. If you need it now, use the website."
-            ),
+            tr("digi does not retry or try to get around the block; if you need it now, use the website."),
         )
         super().__init__(message, **kw)

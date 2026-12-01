@@ -265,8 +265,8 @@ MESSAGES: dict[str, str] = {
         "Puede que DIGI haya cambiado su API. Revisa la respuesta con `digi raw` y abre una incidencia (sin datos "
         "personales)."
     ),
-    "Wait a while: digi does not retry or try to get around the block. If you need it now, use the website.": (
-        "Espera un rato: digi no reintenta ni intenta saltarse el bloqueo. Si lo necesitas ya, usa la web."
+    "digi does not retry or try to get around the block; if you need it now, use the website.": (
+        "digi no reintenta ni intenta saltarse el bloqueo; si lo necesitas ya, usa la web."
     ),
     # -- login.py -------------------------------------------------------------------------------------------------
     "Paste the full Cookie header instead: Network → a GET request to midigi-backend-es → Request Headers → cookie.": (
