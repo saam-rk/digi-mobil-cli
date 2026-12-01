@@ -12,6 +12,7 @@ requests. A missing or expired session skips them; if DIGI blocks or rate-limits
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Iterator
 from dataclasses import fields, is_dataclass
 from typing import Any, TypeVar
@@ -46,6 +47,8 @@ T = TypeVar("T")
 @pytest.fixture(scope="module")
 def live() -> Iterator[DigiClient]:
     """One client for the whole module, so the pacing between requests holds across tests."""
+    if os.environ.get("DIGI_ALLOW_ANY_HOST") == "1":
+        pytest.fail("unset DIGI_ALLOW_ANY_HOST before running live tests", pytrace=False)
     with pytest.MonkeyPatch.context() as mp:
         # The autouse `isolated` fixture points everything at a temporary folder: use the person's real settings.
         for var, value in REAL_ENV.items():
@@ -55,14 +58,14 @@ def live() -> Iterator[DigiClient]:
                 mp.setenv(var, value)
         try:
             sess = session.load(required=True)
+            assert sess is not None
+            client = DigiClient(sess, min_interval=REAL_MIN_INTERVAL)
         except NotAuthenticated:
             pytest.skip("no saved session: sign in with `digi auth login` and run the live tests again")
         except AuthExpired:
             pytest.skip("the saved session has expired: sign in again with `digi auth login`")
-        except DigiError as exc:
-            pytest.skip(f"the session could not be loaded ({exc.code})")
-        assert sess is not None
-        client = DigiClient(sess, min_interval=REAL_MIN_INTERVAL)
+        except Exception as exc:
+            pytest.fail(f"live client setup failed ({type(exc).__name__})", pytrace=False)
     # httpx logs each URL (uuid, line numbers) at INFO and httpcore the headers at DEBUG: keep them out of
     # `--log-level`/`--log-cli-level` output.
     quiet = {name: logging.getLogger(name) for name in ("httpx", "httpcore")}
@@ -77,7 +80,7 @@ def live() -> Iterator[DigiClient]:
             logger.setLevel(levels[name])
 
 
-def call(fn: Callable[[], T], what: str) -> T:
+def call(fn: Callable[[], T], what: str, *, optional: bool = False) -> T:
     """One request to DIGI. Errors become a skip, a stop or a failure that names only the error code."""
     try:
         return fn()
@@ -85,9 +88,9 @@ def call(fn: Callable[[], T], what: str) -> T:
         pytest.exit("DIGI blocked or rate-limited the requests: the live tests stop here", returncode=1)
     except (AuthExpired, NotAuthenticated):
         pytest.skip("DIGI did not accept the session (it lasts 15 minutes): sign in again")
-    except NotFound:
-        pytest.skip(f"{what}: not available for this account (not_found)")
     except DigiError as exc:
+        if optional and isinstance(exc, NotFound):
+            pytest.skip(f"{what}: not available for this account (not_found)")
         failure = f"{what}: DIGI request failed ({exc.code})"
     except Exception as exc:
         failure = f"{what}: the request raised {type(exc).__name__}"
@@ -200,7 +203,16 @@ def test_postpaid_invoices(live: DigiClient, contracts: list[Contract]) -> None:
         invoices = parse(lambda raw=raw: parse_invoices(raw), "parse_invoices")
         for j, inv in enumerate(invoices[:6]):
             problems += missing(inv, ("id", "date", "amount_eur", "status"), f"contract[{i}].invoices[{j}]")
-        estimated = call(lambda ct=ct: live.estimated_invoice(ct.id), "estimated invoice")
+    assert not problems
+
+
+def test_estimated_invoice(live: DigiClient, contracts: list[Contract]) -> None:
+    postpaid = [ct for ct in contracts if ct.is_prepaid is False and ct.id]
+    if not postpaid:
+        pytest.skip("the account has no postpaid contract (prepaid has no invoices)")
+    problems: list[str] = []
+    for i, ct in enumerate(postpaid):
+        estimated = call(lambda ct=ct: live.estimated_invoice(ct.id), "estimated invoice", optional=True)
         est = parse(lambda estimated=estimated: parse_estimated(estimated), "parse_estimated")
         problems += missing(est, ("amount_eur",), f"contract[{i}].estimated")
     assert not problems
@@ -210,7 +222,7 @@ def test_prepaid_last_recharge(live: DigiClient, contracts: list[Contract]) -> N
     prepaid = [ct.id for ct in contracts if ct.is_prepaid and ct.id]
     if not prepaid:
         pytest.skip("the account has no prepaid contract")
-    raw = call(lambda: live.last_recharge(prepaid), "getLastRecharge")
+    raw = call(lambda: live.last_recharge(prepaid), "getLastRecharge", optional=True)
     recharges = parse(lambda: parse_recharges(raw), "parse_recharges")
     problems: list[str] = []
     for i, r in enumerate(recharges):

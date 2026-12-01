@@ -82,7 +82,8 @@ $env:DIGI_LIVE = "1"; uv run pytest -m live -rs; Remove-Item Env:DIGI_LIVE   # W
 ```
 
 - They use your saved session (or `DIGI_TOKEN`/`DIGI_UUID`/`DIGI_COOKIE`, or `DIGI_CONFIG_DIR`, as the CLI does)
-  and never change or save it. No session, or an expired one, skips them with a message saying so.
+  and never change or save it. No session, or an expired one, skips them with a message saying so. Unset
+  `DIGI_ALLOW_ANY_HOST`: live tests refuse to run with the host validation override enabled.
 - Only read-only endpoints (contracts, account, usage, services, invoices or top-ups, notifications); never the
   PUK or a PDF. About ten requests through one client with the CLI's normal pacing. If DIGI blocks or
   rate-limits (`blocked`), the run stops at once.
@@ -93,7 +94,7 @@ $env:DIGI_LIVE = "1"; uv run pytest -m live -rs; Remove-Item Env:DIGI_LIVE   # W
 
 ## Manual tests of the browser sign-in
 
-The automated tests never start a real browser or contact DIGI. Changes to `browser.py`, `login.py`, `commands/auth.py`
+The offline suite never starts a real browser or contacts DIGI. Changes to `browser.py`, `login.py`, `commands/auth.py`
 or the sign-in screen need these checks by hand, **with your own account**, on each system and browser they could
 affect. Do not paste cookies, tokens, uuids or screenshots with personal data into issues or PRs: note only the
 result.
