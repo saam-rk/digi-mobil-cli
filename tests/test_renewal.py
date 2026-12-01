@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime, timezone
+from threading import Event
 
 import httpx
 import pytest
@@ -108,6 +111,7 @@ def test_a_later_bearer_moves_the_expiry_forward() -> None:
         "already-expired",
         "older",
         "someone-else",
+        "no-owner",
     ],
 )
 def test_a_bearer_that_is_not_later_and_ours_is_ignored(value: str) -> None:
@@ -117,6 +121,7 @@ def test_a_bearer_that_is_not_later_and_ours_is_ignored(value: str) -> None:
         "already-expired": bearer(-60),
         "older": bearer(300),
         "someone-else": bearer(900, uuid="99999999-0000-0000-0000-000000000000"),
+        "no-owner": make_jwt(exp_in=900),
     }.get(value, value)
     assert not sess.renew({"midigi_bearer": value})
     assert (dict(sess.cookies), sess.expires_at) == old
@@ -159,6 +164,36 @@ def test_a_renewal_after_logout_does_not_bring_the_file_back() -> None:
     assert not config.session_path().exists()
 
 
+def test_logout_waits_for_a_renewal_already_writing(monkeypatch: pytest.MonkeyPatch) -> None:
+    sess = saved_session(exp_in=120)
+    assert sess.renew({"midigi_bearer": bearer(900)})
+    writing, resume, logging_out = Event(), Event(), Event()
+    write = session._write
+
+    def paused_write(path, renewed):
+        writing.set()
+        assert resume.wait(5)
+        write(path, renewed)
+
+    def logout() -> bool:
+        logging_out.set()
+        return session.delete()
+
+    monkeypatch.setattr(session, "_write", paused_write)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        renewal = pool.submit(session.save_renewal, sess)
+        try:
+            assert writing.wait(5)
+            deletion = pool.submit(logout)
+            assert logging_out.wait(5)
+            with pytest.raises(FutureTimeout):
+                deletion.result(timeout=0.1)
+        finally:
+            resume.set()
+        assert renewal.result() and deletion.result()
+    assert not config.session_path().exists()
+
+
 def test_a_later_renewal_by_another_process_wins() -> None:
     mine = saved_session(exp_in=120)
     theirs = session.load()
@@ -195,6 +230,17 @@ def test_the_client_sends_only_the_renewed_bearer_from_then_on(fake: FakeDigi) -
     assert [p for p in sent if p.startswith("midigi_bearer=")] == [f"midigi_bearer={api.issued[-1]}"]
     assert "sid=abc" in sent and not any(p.startswith("tracker=") for p in sent)
     assert saved == [sess]
+
+
+def test_unrelated_response_cookies_are_not_replayed_when_no_cookies_were_imported(fake: FakeDigi) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda r: httpx.Response(
+        200, json={}, headers={"set-cookie": "tracker=1; path=/"}
+    )
+    sess = session.Session(uuid=UUID, token=OPAQUE)
+    with DigiClient(sess, transport=httpx.MockTransport(fake), min_interval=0) as c:
+        c.user_info()
+        c.contracts()
+    assert "cookie" not in fake.calls[-1].headers
 
 
 def test_a_rejected_request_never_touches_the_session(fake: FakeDigi) -> None:
@@ -239,6 +285,29 @@ def test_auth_refresh_renews_and_reports_the_new_expiry(renewing: Renewing) -> N
     assert data["renewed"] is True and data["verified"] is True and data["logged_in"] is True
     assert before is not None and datetime.fromisoformat(data["expires_at"]) > before
     assert not keys(data) - documented_names()
+
+
+def test_auth_refresh_counts_a_renewal_from_the_contracts_request(fake, monkeypatch) -> None:
+    saved_session(exp_in=120)
+    api = Renewing(fake, ("/v2/getUserContracts",))
+    monkeypatch.setattr(common, "TRANSPORT_FACTORY", lambda: httpx.MockTransport(api))
+    r = run("--json", "auth", "refresh")
+    assert r.exit_code == 0, r.stderr
+    assert json.loads(r.stdout)["renewed"] is True
+    assert not set(fake.paths()).intersection(MOBILE_DETAILS + SERVICES)
+
+
+def test_auth_refresh_reports_when_the_renewal_cannot_be_saved(renewing, monkeypatch) -> None:
+    before = saved_session(exp_in=120).expires_at
+
+    def broken(*_):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(session, "_write", broken)
+    r = run("--json", "auth", "refresh")
+    assert r.exit_code == 1
+    assert json.loads(r.stderr)["error"]["message"] == "DIGI renewed the session, but the renewal could not be saved."
+    assert stored()["expires_at"] == before
 
 
 def test_auth_refresh_says_so_when_digi_does_not_renew(fake: FakeDigi) -> None:

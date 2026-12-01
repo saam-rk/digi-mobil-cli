@@ -82,7 +82,7 @@ class Session:
             if new_exp is None or new_exp <= datetime.now(timezone.utc):
                 continue
             owner = jwt_claims(value).get("uuid")
-            if owner is not None and str(owner) != self.uuid:
+            if owner is None or str(owner) != self.uuid:
                 continue
             old_exp = jwt_expiry(self.cookies.get(name, ""))
             if old_exp is not None and new_exp <= old_exp:
@@ -349,10 +349,13 @@ def _check(s: Session, required: bool) -> Session:
 
 def delete() -> bool:
     path = config.session_path()
-    if path.exists():
-        path.unlink()
-        return True
-    return False
+    # Serialize logout with save_renewal so a response in flight cannot recreate the file.
+    with _lock(path):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
+    return True
 
 
 def file_is_private(path: Path) -> bool | None:

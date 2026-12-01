@@ -126,6 +126,9 @@ MESSAGES: dict[str, str] = {
     "Checking the session with DIGI…": "Comprobando la sesión con DIGI…",
     "Renewing the session with DIGI…": "Renovando la sesión con DIGI…",
     "DIGI did not renew the session.": "DIGI no ha renovado la sesión.",
+    "DIGI renewed the session, but the renewal could not be saved.": (
+        "DIGI ha renovado la sesión, pero no se ha podido guardar la renovación."
+    ),
     "It ends at {time}.": "Termina a las {time}.",
     "Session imported": "Sesión importada",
     "hello, {name}": "hola, {name}",

@@ -336,7 +336,14 @@ class DigiApp(App[None]):
         def done(confirmed: bool | None) -> None:
             if not confirmed:
                 return
-            session.delete()
+            try:
+                session.delete()
+            except DigiError as exc:
+                self.notify(exc.message, severity="error")
+                return
+            except OSError as exc:
+                self.notify(tr("File operation failed: {error}", error=exc), severity="error")
+                return
             self._forget_everything()
             self._update_who()
             self.notify(tr("Local session deleted. To end it on DIGI's side, also sign out on the website."))

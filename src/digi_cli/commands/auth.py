@@ -256,8 +256,9 @@ def refresh(
                 tr("The session comes from DIGI_TOKEN: a renewal would not be saved anywhere."),
                 hint=tr("Renew it where DIGI_TOKEN comes from, or sign in with digi auth login."),
             )
+        before = c.session.expires
         target = common.select_line(common.all_lines(common.fetch_contracts(c)), line)
-        renewed = common.renew_session(c, target)
+        renewed = c.session.expires != before or common.renew_session(c, target)
         sess = c.session
     if not renewed:
         exp = sess.expires
@@ -265,8 +266,18 @@ def refresh(
             tr("DIGI did not renew the session."),
             hint=tr("It ends at {time}.", time=f"{exp.astimezone():%H:%M}") if exp else None,
         )
-    data = sess.public_dict() | {"verified": True, "renewed": True}  # DIGI has just answered with it
-    output.emit(data, partial(render_auth_status, expires_with_bearer=sess.expires_with_bearer))
+    saved = session.load(required=False)
+    if (
+        saved is None
+        or saved.source != "file"
+        or (saved.uuid, saved.token) != (sess.uuid, sess.token)
+        or saved.expires is None
+        or sess.expires is None
+        or saved.expires < sess.expires
+    ):
+        raise DigiError(tr("DIGI renewed the session, but the renewal could not be saved."))
+    data = saved.public_dict() | {"verified": True, "renewed": True}
+    output.emit(data, partial(render_auth_status, expires_with_bearer=saved.expires_with_bearer))
 
 
 @app.command("logout")

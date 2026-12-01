@@ -113,7 +113,17 @@ class DigiClient:
             headers["Authorization"] = f"Bearer {session.token}"
         if session.cookies:
             headers["Cookie"] = session.cookie_header()
-        self._http = httpx.Client(headers=headers, timeout=timeout, transport=transport, follow_redirects=False)
+        self._http = httpx.Client(
+            headers=headers,
+            timeout=timeout,
+            transport=transport,
+            follow_redirects=False,
+            event_hooks={"response": [self._discard_cookie_jar]},
+        )
+
+    def _discard_cookie_jar(self, _: httpx.Response) -> None:
+        # HTTPX extracts cookies before response hooks run. Only the explicit Cookie header may carry them.
+        self._http.cookies.clear()
 
     # -- context ----------------------------------------------------------------
     def close(self) -> None:
