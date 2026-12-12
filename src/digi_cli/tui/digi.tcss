@@ -144,7 +144,7 @@ DataTable {
 /* -- sign in ------------------------------------------------------------------- */
 
 #login-scroll {
-    align-horizontal: center;
+    align: center middle;
 }
 
 #login-card {
@@ -154,15 +154,27 @@ DataTable {
     padding: 0 2 1 2;
 }
 
-#login-banner {
+#login-start, #manual-form {
     height: auto;
+}
+
+#login-start > Static {
+    text-align: center;
+}
+
+#login-title {
+    margin: 1 0;
+}
+
+#login-disclaimer {
+    margin-bottom: 1;
 }
 
 #login-guide {
     height: auto;
     border: round $primary;
     border-title-color: $primary;
-    padding: 1 2;
+    padding: 0 1;
     margin: 0 0 1 0;
 }
 
@@ -172,10 +184,11 @@ DataTable {
 
 .login-row {
     height: auto;
+    align-horizontal: center;
     margin: 0 0 1 0;
 
     & > Button {
-        margin: 0 2 0 0;
+        margin: 0 1;
     }
 }
 
@@ -195,6 +208,7 @@ DataTable {
 
 #login-status {
     height: auto;
+    text-align: center;
 }
 
 /* -- modals ----------------------------------------------------------------------- */

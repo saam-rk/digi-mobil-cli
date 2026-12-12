@@ -461,6 +461,7 @@ def test_cancelled_import_does_not_replace_session(fake, monkeypatch) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         app.action_login()
         await pilot.pause()
+        await pilot.click("#manual-login")
         app.screen.query_one(Input).value = midigi_cookie(make_jwt(sub="new"))
         await pilot.press("enter")
         assert await asyncio.to_thread(entered.wait, 5)
@@ -479,6 +480,7 @@ def test_login_imports_verifies_and_saves_the_session(fake) -> None:
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         assert isinstance(app.screen, LoginScreen)
+        await pilot.click("#manual-login")
         app.screen.query_one("#cookie-input", Input).value = f"cookie: _ga=1; midigi={midigi_cookie(token)}"
         await press(app, pilot, "enter")
         assert not isinstance(app.screen, LoginScreen)
@@ -491,6 +493,7 @@ def test_login_imports_verifies_and_saves_the_session(fake) -> None:
 
 def test_login_rejects_garbage_without_saving(fake) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.click("#manual-login")
         app.screen.query_one("#cookie-input", Input).value = "hello there"
         await press(app, pilot, "enter")
         assert isinstance(app.screen, LoginScreen)
