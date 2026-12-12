@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -22,6 +23,7 @@ from textual.worker import NoActiveWorker, get_current_worker
 from digi_cli import config, session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
+from digi_cli.commands.home import load_billing
 from digi_cli.errors import Blocked, DigiError, NotFound, UsageError
 from digi_cli.i18n import tr
 from digi_cli.models import (
@@ -45,11 +47,27 @@ from digi_cli.models import (
     parse_services,
     parse_usage,
 )
-from digi_cli.ui import contract_title
 
 T = TypeVar("T")
 
 HOME_MAX_LINES = 4
+ReadTimes = dict[str, datetime | None]
+_reads: ContextVar[ReadTimes | None] = ContextVar("section_reads", default=None)
+
+
+def _now() -> datetime:
+    return datetime.now()
+
+
+@contextmanager
+def track_reads() -> Iterator[ReadTimes]:
+    """Keep the dependencies and original query times of one section load, including cache hits."""
+    times: ReadTimes = {}
+    token = _reads.set(times)
+    try:
+        yield times
+    finally:
+        _reads.reset(token)
 
 
 def is_fatal(exc: DigiError) -> bool:
@@ -94,8 +112,8 @@ class DigiService:
         # When DIGI's Retry-After ends: monotonic, to gate refreshes, and the wall clock, to show it.
         self._retry_deadline: float | None = None
         self._retry_at: datetime | None = None
-        self._cache: dict[str, Any] = {}
-        self._generation = 0  # bumped on every clear: answers to older requests are not cached
+        self._cache: dict[str, tuple[Any, datetime]] = {}
+        self._pending_key: str | None = None  # only one request can be in flight
         # Called (from a worker thread) after DIGI renewed the session and it was saved: the app redraws its expiry.
         self.on_renewed: Callable[[], object] | None = None
 
@@ -178,21 +196,31 @@ class DigiService:
         self._retry_deadline = None
         self._retry_at = None
 
-    def clear_cache(self) -> bool:
-        """Forget every answer unless a Retry-After is still in effect. Safe on the UI thread."""
+    def clear_cache(self, keys: set[str] | None = None) -> bool:
+        """Invalidate the requested answers, including any in flight. Never bypass Retry-After."""
         with self._state:
             if self._retry_deadline is not None and self._retry_deadline > _monotonic():
                 return False
-            self._cache.clear()
-            self._generation += 1
+            if keys is None:
+                self._cache.clear()
+            else:
+                for key in keys:
+                    self._cache.pop(key, None)
+            if keys is None or self._pending_key in keys:
+                self._pending_key = None
             self._unblock()
             return True
+
+    def current(self, reads: ReadTimes) -> bool:
+        """A different section may have refreshed an answer shared with this one."""
+        with self._state:
+            return all(self._cache.get(key, (None, None))[1] == when for key, when in reads.items())
 
     def reset(self) -> None:
         """Forget the client and every answer (login, logout, expired session). Never blocks."""
         with self._state:
             self._cache.clear()
-            self._generation += 1
+            self._pending_key = None
             self._unblock()
             old, self._client = self._client, None
         if old is not None:
@@ -223,19 +251,27 @@ class DigiService:
             return common.renew_session(self._get_client(), line)
 
     def _cached(self, key: str, fetch: Callable[[DigiClient], T]) -> T:
+        reads = _reads.get()
+        if reads is not None:
+            # A partial page that missed this data becomes stale when another section obtains it.
+            reads[key] = None
         with self._state:
-            if key in self._cache:
-                return self._cache[key]
-        with self._request():
-            with self._state:  # another worker may have fetched it while this one waited
-                if key in self._cache:
-                    return self._cache[key]
-                generation = self._generation
-            value = fetch(self._get_client())
-            with self._state:
-                if generation == self._generation:
-                    self._cache[key] = value
-        return value
+            entry = self._cache.get(key)
+        if entry is None:
+            with self._request():
+                with self._state:  # another worker may have fetched it while this one waited
+                    entry = self._cache.get(key)
+                    if entry is None:
+                        self._pending_key = key
+                if entry is None:
+                    entry = (fetch(self._get_client()), _now())
+                    with self._state:
+                        if self._pending_key == key:
+                            self._cache[key] = entry
+                            self._pending_key = None
+        if reads is not None:
+            reads[key] = entry[1]
+        return entry[0]
 
     # -- account and products ------------------------------------------------------
     def account(self) -> Account:
@@ -249,6 +285,13 @@ class DigiService:
 
     def mobile_lines(self) -> list[Line]:
         return [ln for ln in self.lines() if ln.kind == "mobile"]
+
+    def preferred_mobiles(self) -> list[Line]:
+        mobiles = self.mobile_lines()
+        first = self.default_line()
+        if first is not None:
+            mobiles.sort(key=lambda line: line.id != first.id)
+        return mobiles
 
     def default_line(self, kinds: tuple[str, ...] = ("mobile",)) -> Line | None:
         lines = self.lines()
@@ -268,48 +311,49 @@ class DigiService:
             lambda c: parse_usage(c.mobile_details(line.id, line.is_prepaid), replace(line)),
         )
 
-    def home(self) -> dict[str, Any]:
-        """Same content as ``digi home``: soft-fails per item, except for session/blocking errors."""
-        warnings: list[str] = []
-        account: Account | None = None
+    def home(self, update: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
+        """Show the preferred line first. Preserve partial results unless the session or DIGI blocks us."""
+        contracts = self.contracts()
+        data: dict[str, Any] = {
+            "contracts": contracts,
+            "lines": common.all_lines(contracts),
+            "account": None,
+            "usages": [],
+            "warnings": [],
+            "invoices": {},
+            "estimates": {},
+        }
+
+        def publish() -> None:
+            if update:
+                # The worker may keep adding cards while the UI reflows an earlier snapshot.
+                update({k: v.copy() if isinstance(v, (list, dict)) else v for k, v in data.items()})
+
+        def add_usage(ln: Line) -> None:
+            try:
+                data["usages"].append(self.usage(ln))
+            except DigiError as exc:
+                if is_fatal(exc):
+                    raise
+                data["warnings"].append(tr("Usage of {line}: {error}", line=ln.msisdn or ln.id, error=exc.message))
+            publish()
+
+        mobiles = self.preferred_mobiles()[:HOME_MAX_LINES]
+        if mobiles:
+            add_usage(mobiles[0])
+        else:
+            publish()
         try:
-            account = self.account()
+            data["account"] = self.account()
         except DigiError as exc:
             if is_fatal(exc):
                 raise
-            warnings.append(tr("Account: {error}", error=exc.message))
-        contracts = self.contracts()
-        lines = common.all_lines(contracts)
-        usages: list[Usage] = []
-        for ln in [x for x in lines if x.kind == "mobile"][:HOME_MAX_LINES]:
-            try:
-                usages.append(self.usage(ln))
-            except DigiError as exc:
-                if is_fatal(exc):
-                    raise
-                warnings.append(tr("Usage of {line}: {error}", line=ln.msisdn or ln.id, error=exc.message))
-        bills: list[tuple[Contract, Invoice]] = []
-        for ct in [x for x in contracts if not x.is_prepaid]:
-            try:
-                inv = self.last_invoice(ct)
-            except DigiError as exc:
-                if is_fatal(exc):
-                    raise
-                if not common.is_prepaid_reply(exc):
-                    warnings.append(
-                        tr("Latest invoice of {contract}: {error}", contract=contract_title(ct), error=exc.message)
-                    )
-                continue
-            if inv is not None:
-                bills.append((ct, inv))
-        return {
-            "account": account,
-            "contracts": contracts,
-            "lines": lines,
-            "usages": usages,
-            "invoices": bills,
-            "warnings": warnings,
-        }
+            data["warnings"].append(tr("Account: {error}", error=exc.message))
+        publish()
+        for line in mobiles[1:]:
+            add_usage(line)
+        load_billing(data, self.invoices, self.last_invoice, self.estimated, publish)
+        return data
 
     # -- invoices -------------------------------------------------------------------
     def postpaid_contracts(self) -> list[Contract]:

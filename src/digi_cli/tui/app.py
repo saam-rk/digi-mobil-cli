@@ -298,11 +298,11 @@ class DigiApp(App[None]):
 
     def action_refresh(self) -> None:
         current = self.sections[self.current]
-        if current.loading:
+        if current.fetching:
             # Holding r must not queue a pile of requests against the account.
             self.notify(tr("Still loading…"), timeout=1.5)
             return
-        if not self.service.clear_cache():
+        if not self.service.clear_cache(current.refresh_keys()):
             # DIGI said how long to wait (Retry-After): asking earlier would only prolong the block.
             at = self.service.retry_at()
             message = (
@@ -312,8 +312,6 @@ class DigiApp(App[None]):
             )
             self.notify(message, severity="warning", timeout=4)
             return
-        for section in self.sections.values():
-            section.stale = True
         current.reload()
 
     def action_help(self) -> None:

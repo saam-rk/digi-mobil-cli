@@ -137,6 +137,9 @@ def fetch_contracts(c: DigiClient) -> list[Contract]:
                 ct.lines = parse_packages(c.packages_by_contract(ct.id), ct.id)
             except NotFound:
                 ct.lines = []
+            if ct.is_prepaid is None and ct.lines:
+                # Match parse_contracts when DIGI sends the packages in a separate response.
+                ct.is_prepaid = all(line.is_prepaid for line in ct.lines)
     return contracts
 
 

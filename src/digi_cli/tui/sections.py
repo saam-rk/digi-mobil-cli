@@ -35,9 +35,9 @@ from digi_cli.errors import Blocked, DigiError
 from digi_cli.i18n import ntr, tr, tr_in
 from digi_cli.models import Contract, Invoice, Line, Usage
 from digi_cli.redact import mask
-from digi_cli.theme import BUCKET_GRADIENTS, GRAD_BRAND, GRAD_HERO, GRAD_PRODUCT, PALETTE, gradient_text
+from digi_cli.theme import GRAD_BRAND, GRAD_HERO, PALETTE, gradient_text
 from digi_cli.tui.lang import localize_bindings
-from digi_cli.tui.service import DigiService, is_fatal
+from digi_cli.tui.service import DigiService, ReadTimes, is_fatal, track_reads
 from digi_cli.ui import _line_header as header_text
 from digi_cli.ui import (
     bar,
@@ -45,14 +45,13 @@ from digi_cli.ui import (
     contract_title,
     fmt_date,
     fmt_eur,
-    fmt_gb,
     fmt_phone,
     fmt_time_left,
+    home_cards,
     invoice_status,
     kind_label,
     kv_grid,
     line_badges,
-    now_hm,
     session_left_fraction,
     sparkline,
     status_dot,
@@ -145,42 +144,6 @@ def stat_tile(label: str, value: RenderableType, note: RenderableType | str | No
     return Panel(Group(*parts), border_style="digi.border", box=box.ROUNDED, padding=(0, 2))
 
 
-def mini_usage_card(u: Usage, bar_width: int) -> Panel:
-    """Dense usage card for Home: the line goes in the border, then the headline figure and the gauges."""
-    hero = Text()
-    if u.unlimited:
-        hero.append_text(gradient_text("∞  " + tr("Unlimited data"), GRAD_HERO))
-    else:
-        hero.append_text(gradient_text(fmt_gb(u.remaining_gb), GRAD_HERO))
-        hero.append(" " + tr("available"), style="muted")
-        if u.total_gb:
-            hero.append(" " + tr("of {total}", total=fmt_gb(u.total_gb)), style="muted")
-    if u.days_left is not None:
-        hero.append("  ·  " + ntr("{n} day left", "{n} days left", u.days_left), style="muted")
-    parts: list[RenderableType] = [hero]
-    if u.buckets:
-        g = Table.grid(padding=(0, 2))
-        g.add_column(style="label", no_wrap=True, min_width=8)
-        g.add_column(no_wrap=True)
-        g.add_column(justify="right", no_wrap=True)
-        for b in u.buckets:
-            value = Text()
-            value.append(fmt_gb(b.remaining_gb), style="bold")
-            value.append(f" / {fmt_gb(b.total_gb)}", style="muted")
-            g.add_row(
-                tr(b.label), bar(b.percent_left / 100, BUCKET_GRADIENTS.get(b.kind, GRAD_PRODUCT), bar_width), value
-            )
-        parts.append(g)
-    if u.is_blocked:
-        parts.append(Text(tr("Line blocked"), style="err"))
-    title = Text(" ")
-    title.append_text(header_text(u.line))
-    title.append(" ")
-    return Panel(
-        Group(*parts), title=title, title_align="left", border_style="digi.border", box=box.ROUNDED, padding=(0, 2)
-    )
-
-
 Stat = tuple[str, Text, "Text | str | None"]
 
 
@@ -218,6 +181,8 @@ class Section(Vertical):
         localize_bindings(self)
         self.data: Any = None
         self.stale = True
+        self.fetching = False
+        self.read_times: ReadTimes = {}
         self.updated_at: str | None = None
         self._title = tr(self.TITLE)
         self._subtitle = ""
@@ -273,6 +238,8 @@ class Section(Vertical):
             t.append("  ")
             t.append(f" {tr('DEMO')} ", style="badge.mobile")
         updated = tr("updated {time}", time=self.updated_at) if self.updated_at else ""
+        if self.fetching:
+            updated = tr("Loading…")
         extra = " · ".join(x for x in (self._subtitle, updated) if x)
         if extra:
             t.append(f"   {extra}", style="muted")
@@ -280,7 +247,8 @@ class Section(Vertical):
 
     # -- data -----------------------------------------------------------------------
     def activate(self) -> None:
-        if not self.stale:
+        # A new line selection must supersede a slow request for the previous one.
+        if not self.stale and (self.fetching or self.service.current(self.read_times)):
             return
         blocked = self.service.blocked
         if blocked is not None:
@@ -297,6 +265,8 @@ class Section(Vertical):
         self.workers.cancel_node(self)
         self.data = None
         self.stale = True
+        self.fetching = False
+        self.read_times = {}
         self.loading = False
         self.updated_at = None
         self.set_title(tr(self.TITLE))
@@ -311,6 +281,7 @@ class Section(Vertical):
 
     def reload(self) -> None:
         self.stale = False
+        self.fetching = True
         self.loading = True
         self.run_worker(self._work, thread=True, exclusive=True, group=f"load-{self.KEY}", exit_on_error=False)
 
@@ -325,13 +296,47 @@ class Section(Vertical):
     def _work(self) -> None:
         error: DigiError | None = None
         data: Any = None
-        try:
-            data = self.fetch()
-        except DigiError as exc:
-            error = exc
-        except Exception as exc:  # a bug must not kill the app: show it like any other error
-            error = DigiError(tr("Unexpected error: {error}", error=exc))
-        self._deliver(self._failed if error else self._loaded, error or data)
+        with track_reads() as reads:
+            try:
+                data = self.fetch()
+            except DigiError as exc:
+                error = exc
+            except Exception as exc:  # a bug must not kill the app: show it like any other error
+                error = DigiError(tr("Unexpected error: {error}", error=exc))
+
+        def finish(result: Any) -> None:
+            self.fetching = False
+            self.read_times = reads
+            self.updated_at = None
+            if error:
+                self._failed(error)
+                self._render_title()
+            else:
+                self._loaded(result)
+
+        self._deliver(finish, data)
+
+    def publish(self, data: Any) -> None:
+        """Show an intermediate result without allowing a second refresh while this worker is busy."""
+        self._deliver(self._partial, data)
+
+    def _partial(self, data: Any) -> None:
+        self.loading = False  # remove Textual's opaque loading indicator
+        self.data = data
+        self.show(data)
+        self.call_after_refresh(self._focus_if_needed)
+
+    def _focus_if_needed(self) -> None:
+        # A collapsed menu and a loading indicator may both have been unfocusable on mount.
+        if self.app.focused is None and self.screen is self.app.screen and self.digi_app.current == self.KEY:
+            self.focus_primary()
+
+    def refresh_keys(self) -> set[str]:
+        keys = set(self.read_times)
+        # A line/contract selector is a dependency, not the result being refreshed.
+        if self.KEY != "home" and len(keys) > 1:
+            keys.discard("contracts")
+        return keys
 
     def _deliver(self, callback: Any, result: Any) -> None:
         worker = get_current_worker()
@@ -347,17 +352,22 @@ class Section(Vertical):
     def _loaded(self, data: Any) -> None:
         self.loading = False
         self.data = data
-        self.updated_at = now_hm()
+        times = [when for key in self.refresh_keys() if (when := self.read_times[key]) is not None]
+        if times:
+            first, last = min(times).strftime("%H:%M"), max(times).strftime("%H:%M")
+            self.updated_at = first if first == last else f"{first}–{last}"
         for hint in self.query(".hint"):
             hint.display = True
         self.show(data)
         self._render_title()
+        self.call_after_refresh(self._focus_if_needed)
 
     def _failed(self, exc: DigiError) -> None:
         self.loading = False
         self.stale = True
         self.data = None  # so a resize does not paint the old data over the error
         self.show_error(exc)
+        self.call_after_refresh(self._focus_if_needed)
         if exc.exit_code == 3:
             self.digi_app.require_login(exc)
 
@@ -374,6 +384,7 @@ class Section(Vertical):
     def on_resize(self) -> None:
         if self.data is not None and not self.loading:
             self.show(self.data)
+            self.call_after_refresh(self._focus_if_needed)
 
     # -- selects ------------------------------------------------------------------------
     def sync_select(self, select_id: str, options: list[tuple[str, str]], value: str | None) -> None:
@@ -423,7 +434,7 @@ class HomeSection(Section):
     ICON = "⌂"
 
     def fetch(self) -> dict[str, Any]:
-        return self.service.home()
+        return self.service.home(self.publish)
 
     def show(self, d: dict[str, Any]) -> None:
         width = self.content_width()
@@ -433,54 +444,17 @@ class HomeSection(Section):
             tr("Hello, {name}", name=name) if name else tr("Hello"),
             products_and_contracts(len(d["lines"]), len(d["contracts"])),
         )
-        parts: list[RenderableType] = []
-
-        usages: list[Usage] = d["usages"]
-        if usages:
-            per_row = 2 if width >= 100 and len(usages) > 1 else 1
-            bar_width = max(min((width // per_row) - 40, 24), 8)
-            cards = [mini_usage_card(u, bar_width) for u in usages]
-            grid = Table.grid(expand=True, padding=(0, 1))
-            for _ in range(per_row):
-                grid.add_column(ratio=1)
-            for i in range(0, len(cards), per_row):
-                row: list[RenderableType] = list(cards[i : i + per_row])
-                row += [Text("")] * (per_row - len(row))
-                grid.add_row(*row)
-            parts.append(grid)
-
-        others = [ln for ln in d["lines"] if ln.kind != "mobile"]
-        if others:
-            row_t = Text()
-            for i, ln in enumerate(others):
-                if i:
-                    row_t.append("   ")
-                row_t.append_text(line_badges(ln))
-                row_t.append(f" {ln.alias or ln.product or ln.id}", style="bold")
-            parts.append(card(row_t, tr("Other products")))
-
-        bills: list[tuple[Contract, Invoice]] = d["invoices"]
-        if bills:
-            t = table(
-                (tr("Contract"), {"style": "bold"}),
-                (tr("Latest invoice"), {"no_wrap": True}),
-                (tr("Amount"), {"justify": "right", "style": "bold"}),
-                (tr("Status"), {}),
-            )
-            for ct, inv in bills:
-                t.add_row(contract_title(ct), fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
-            parts.append(card(t, tr("Billing")))
-
-        for warning in d.get("warnings", []):
-            parts.append(Text(f"  ! {warning}", style="warn"))
-
-        tip = Text("\n  ")
-        for key, label in (
-            ("2", tr("usage")),
-            ("3", tr("invoices")),
-            ("r", tr("refresh")),
-            ("ctrl+p", tr("all actions")),
-        ):
+        parts: list[RenderableType] = [home_cards(d, width)]
+        keys = []
+        if any(ln.kind == "mobile" for ln in d["lines"]):
+            keys.append(("2", tr("usage")))
+        if any(not ct.is_prepaid for ct in d["contracts"]):
+            keys.append(("3", tr("invoices")))
+        if any(ln.is_prepaid for ln in d["lines"]):
+            keys.append(("4", tr("top-ups")))
+        keys.extend([("r", tr("refresh")), ("ctrl+p", tr("all actions"))])
+        tip = Text("\n")
+        for key, label in keys:
             tip.append(f" {key} ", style="badge.mobile")
             tip.append(f" {label}   ", style="muted")
         parts.append(tip)
@@ -497,13 +471,16 @@ class UsageSection(Section):
 
     def fetch(self) -> list[tuple[Line, Usage | DigiError]]:
         out: list[tuple[Line, Usage | DigiError]] = []
-        for ln in self.service.mobile_lines():
+        mobiles = self.service.preferred_mobiles()
+        for ln in mobiles:
             try:
                 out.append((ln, self.service.usage(ln)))
             except DigiError as exc:
                 if is_fatal(exc):
                     raise
                 out.append((ln, exc))
+            if len(out) < len(mobiles):
+                self.publish(out.copy())
         return out
 
     def show(self, items: list[tuple[Line, Usage | DigiError]]) -> None:
@@ -513,15 +490,14 @@ class UsageSection(Section):
             self.body.update(empty_card(tr("There are no mobile lines in this account."), tr("Usage")))
             return
         width = self.content_width()
-        full_bar = width - 52
+        stacked = width < 68
+        bar_width = max(6, min(30, width - (20 if stacked else 54)))
         parts: list[RenderableType] = []
         for ln, u in items:
             if isinstance(u, DigiError):
                 parts.append(card(Group(header_text(ln), Text(""), Text(u.message, style="warn")), None))
-            elif full_bar >= 12:
-                parts.append(card(usage_body(u, bar_width=min(full_bar, 30)), None))
-            else:  # small terminal: the dense card of Home
-                parts.append(mini_usage_card(u, max(min(width - 40, 16), 6)))
+            else:
+                parts.append(card(usage_body(u, bar_width=bar_width, stacked=stacked), None))
         self.body.update(Group(*parts))
 
 
@@ -579,6 +555,7 @@ class InvoicesSection(Section):
                 except DigiError:
                     ct = contracts[0]
         invoices = self.service.invoices(ct)
+        self.publish({"contracts": contracts, "contract": ct, "invoices": invoices, "estimate": None})
         try:
             estimate = self.service.estimated(ct)
         except DigiError as exc:
@@ -628,7 +605,7 @@ class InvoicesSection(Section):
                     style="muted",
                 )
                 tiles.append((tr("Trend · last {n}", n=len(amounts)), trend, avg))
-        pending = [i for i in invoices if (i.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}]
+        pending = [i for i in invoices if i.pending]
         summary: list[RenderableType] = []
         if tiles:
             summary.append(stats_view(tiles, self.content_width()))
@@ -1306,7 +1283,7 @@ class SettingsSection(Section):
     def activate(self) -> None:
         if self.data is None and not self.loading:
             self._show_settings(None)  # the saved values at once, before (or without) DIGI
-        if not self.stale:
+        if not self.stale and (self.fetching or self.service.current(self.read_times)):
             return
         blocked = self.service.blocked
         if blocked is not None:
@@ -1334,6 +1311,7 @@ class SettingsSection(Section):
     def redraw_from(self, previous: SettingsSection) -> None:
         """Restore the previous result without retrying a request just to translate the UI."""
         self.data = previous.data
+        self.read_times = previous.read_times
         self.stale = previous.stale or previous.loading
         self._settings_error = previous._settings_error
         self._show_settings(self.data, show_loading=False)
@@ -1436,6 +1414,8 @@ class SettingsSection(Section):
     def forget(self) -> None:
         self.workers.cancel_node(self)
         self.data = None
+        self.fetching = False
+        self.read_times = {}
         self.stale = True
         self.loading = False
         self._select_options.clear()

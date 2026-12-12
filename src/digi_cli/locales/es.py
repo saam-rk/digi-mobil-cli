@@ -544,6 +544,8 @@ MESSAGES: dict[str, str] = {
     "updated {time}": "actualizado {time}",
     "File operation failed: {error}": "Ha fallado la operación con el archivo: {error}",
     "Home": "Inicio",
+    "Loading…": "Cargando…",
+    "top-ups": "recargas",
     "Hello, {name}": "Hola, {name}",
     "Hello": "Hola",
     "Other products": "Otros productos",

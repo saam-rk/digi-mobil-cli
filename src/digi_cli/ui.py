@@ -777,48 +777,78 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
     sub = Text(f"  {counts} · {now_hm()}", style="muted")
     console.print(Padding(Group(Text.assemble(hello, sub)), (0, 2, 1, 2)))
 
-    usages: list[Usage] = data.get("usages", [])
+    console.print(home_cards(data, console.width))
+    console.print(Text("  " + tr("digi --help to see all commands"), style="muted"))
+
+
+def home_cards(data: dict[str, Any], width: int) -> Group:
+    """Stack summaries on smaller screens. Keep balances and warnings beside their own line."""
+    parts: list[RenderableType] = []
+    usages: list[Usage] = data["usages"]
     if usages:
-        per_row = 2 if console.width >= 110 and len(usages) > 1 else 1
-        cards = [card(usage_summary(u, console.width // per_row), _line_header(u.line)) for u in usages]
-        if per_row == 1:
-            for c in cards:
-                console.print(c)
-        else:
-            grid = Table.grid(expand=True, padding=(0, 1))
-            for _ in range(per_row):
-                grid.add_column(ratio=1)
-            for i in range(0, len(cards), per_row):
-                row: list[RenderableType] = list(cards[i : i + per_row])
-                row += [Text("")] * (per_row - len(row))
-                grid.add_row(*row)
-            console.print(grid)
+        per_row = 2 if width >= 106 and len(usages) > 1 else 1
+        grid = Table.grid(expand=True, padding=(0, 1))
+        for _ in range(per_row):
+            grid.add_column(ratio=1)
+        for i in range(0, len(usages), per_row):
+            row: list[RenderableType] = []
+            for u in usages[i : i + per_row]:
+                title = Text.assemble(" ", _line_header(u.line), " ")
+                row.append(
+                    Panel(
+                        usage_summary(u, width // per_row),
+                        title=title,
+                        title_align="left",
+                        border_style="digi.border",
+                        box=box.ASCII if STATE.plain else box.ROUNDED,
+                        padding=(0, 2),
+                    )
+                )
+            grid.add_row(*row, *[Text("") for _ in range(per_row - len(row))])
+        parts.append(grid)
+
+    for ct in data["contracts"]:
+        rows: list[RenderableType] = []
+        estimate = data["estimates"].get(ct.id)
+        if estimate is not None:
+            rows.append(
+                Text.assemble(
+                    (tr("Next invoice (estimate)") + "  ", "label"),
+                    (fmt_eur(estimate.amount_eur), "digi.accent"),
+                    ("  " + fmt_date(estimate.issue_date) if estimate.issue_date else "", "muted"),
+                )
+            )
+        invoices = data["invoices"].get(ct.id, [])
+        if invoices:
+            last = invoices[0]
+            rows.append(
+                Text.assemble(
+                    (tr("Latest invoice") + "  ", "label"),
+                    (fmt_date(last.date) + "  ", "muted"),
+                    (fmt_eur(last.amount_eur) + "  ", "bold"),
+                    invoice_status(last),
+                )
+            )
+            pending = sum(inv.pending for inv in invoices)
+            if pending:
+                note = ntr("{n} invoice pending payment", "{n} invoices pending payment", pending)
+                rows.append(Text("! " + note, style="err"))
+        if rows:
+            parts.append(card(Group(*rows), f"{tr('Billing')} · {contract_title(ct)}"))
 
     others = [ln for ln in data["lines"] if ln.kind != "mobile"]
     if others:
-        row = Text()
+        products = Text()
         for i, ln in enumerate(others):
             if i:
-                row.append("   ")
-            row.append_text(line_badges(ln))
-            row.append(f" {ln.alias or ln.product or ln.id}", style="bold")
-        console.print(card(row, tr("Other products")))
+                products.append("   ")
+            products.append_text(line_badges(ln))
+            products.append(f" {ln.alias or ln.product or ln.id}", style="bold")
+        parts.append(card(products, tr("Other products")))
 
-    bills = data.get("invoices", [])
-    if bills:
-        t = table(
-            (tr("Contract"), {"style": "bold"}),
-            (tr("Latest invoice"), {"no_wrap": True}),
-            (tr("Amount"), {"justify": "right", "style": "bold"}),
-            (tr("Status"), {}),
-        )
-        for c, inv in bills:
-            t.add_row(contract_title(c), fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
-        console.print(card(t, tr("Billing")))
-
-    for warning in data.get("warnings", []):
-        console.print(Text(f"  ! {warning}", style="warn"))
-    console.print(Text("  " + tr("digi --help to see all commands"), style="muted"))
+    for warning in data["warnings"]:
+        parts.append(Text(f"  ! {warning}", style="warn"))
+    return Group(*parts)
 
 
 # -- auth, doctor, config, theme ---------------------------------------------------------
