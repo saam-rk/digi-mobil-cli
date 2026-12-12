@@ -26,12 +26,28 @@ terminal a note on stderr names the setting. Only a selector you type is strict.
 |---------|--------------|
 | `digi` | In an interactive terminal, opens the app. With `--json`, `--plain` or a redirect it keeps printing the banner/JSON |
 | `digi tui` | Opens the app explicitly. Without a terminal it fails with exit 2 |
+| `digi demo` | Opens the same app offline with a sample account. Requires a terminal (exit 2 otherwise) |
 
-Inside the app: `1`…`9` jump to a section, `r` refreshes (the data does not refresh by itself), `?` shows the keys,
-`ctrl+p` opens the command palette and `q` quits. Without a session it opens the sign-in screen. While you use it,
-it renews the session shortly before it ends (`keep_alive_minutes`, below).
+Press `1`…`9` to jump to a section, `0` for Settings, `?` for help, `ctrl+p` for the command palette or `q` to quit.
+In narrow terminals the sidebar starts collapsed and cards stack vertically. Use `m` to toggle the sidebar or
+`esc` to open and focus the menu.
+
+Home and Usage show the default mobile first. Other cards appear as their data arrives. Press `r` to refresh
+the current section. Unrelated data stays cached. The time shown reflects when the app queried DIGI, even when
+you revisit a section. A range means that the data came from queries at different times. Session renewal runs
+separately while you use the app (`keep_alive_minutes`, below).
+
+The demo has prepaid and postpaid mobiles, fiber, top-ups and invoices. It never uses your Mi DIGI session or
+contacts DIGI. Sign-in, sign-out and PDF downloads are disabled. Demo settings last until you quit.
 
 ## Session
+
+On the app's sign-in screen, press `enter` to review browser sign-in, or choose **Manual sign-in** for the
+Cookie header instructions. The browser window needs your consent.
+
+If a saved session expires during a query such as `digi usage`, the CLI offers to sign in again and repeat
+the query once. [Recovery](AUTHENTICATION.md#when-a-session-expires) is interactive only. Scripts, JSON and
+CSV keep their usual errors and exit codes.
 
 | Command | What it does |
 |---------|--------------|
@@ -46,21 +62,34 @@ it renews the session shortly before it ends (`keep_alive_minutes`, below).
 
 | Command | What it does |
 |---------|--------------|
-| `digi home [--max-lines N]` | Summary: greeting, usage of your mobiles, other products and latest invoice |
+| `digi home [--max-lines N]` | Up to N mobile summaries (default 4), other products and latest invoices. The terminal view also shows prepaid balances, extra charges, pending invoices and estimates when available |
 | `digi me [--reveal]` | Account details. The DNI is masked unless you pass `--reveal` |
 | `digi contracts` | Tree of contracts with their products |
 | `digi lines [--kind mobile\|fiber\|landline\|tv\|storage]` | Table of numbered lines |
+
+In the app and in terminal output, Home puts your default mobile first. It counts unpaid and partially paid
+invoices from the available history. If the history cannot be loaded, Home checks only the latest invoice.
+The [JSON summary](JSON.md) keeps the original line order and latest invoice per postpaid contract.
 
 ## Usage and invoices
 
 | Command | What it does |
 |---------|--------------|
+| `digi quick [LINE]` or `digi usage [LINE] --short` | One line with data left, days left and prepaid balance when known. Use `--pretty` for text in a pipe |
 | `digi usage [LINE] [--all]` | Plan GB, rollover and extra, period, days left, out-of-plan spending and balance, and the breakdown by national and roaming data, calls and SMS |
 | `digi invoices list [-c CONTRACT] [-n N] [--status paid\|unpaid] [--format csv]` | History with trend (sparkline), or CSV |
 | `digi invoices last [-c CONTRACT]` | Latest invoice |
 | `digi invoices next [-c CONTRACT]` | Estimated invoice |
 | `digi invoices download [INVOICE] [-c C] [-o DIR] [--details] [--overwrite]` | Downloads the PDF (the latest invoice by default) |
 | `digi recharges [LINE] [--days N] [--last]` | Prepaid top-ups |
+
+Both short forms select one mobile. Combining `--short` and `--all` exits with code 2.
+Redirecting the result or passing `--json` gives a [single JSON object](JSON.md) on one line.
+
+Home and Usage show a daily budget when a limited plan has data and days left. They divide the remaining
+GB by the days left (1 GB = 1024 MB). If the start and end dates are known, they warn when the
+percentage of data used exceeds the percentage of the period elapsed. Other warnings flag less than 1 GB
+left, a prepaid bundle ending tomorrow or out-of-plan spending.
 
 Prepaid contracts have no invoices: `digi invoices …` only works with postpaid contracts. On a prepaid-only
 account it exits with code 4 and points to `digi recharges`.
@@ -115,6 +144,9 @@ Not yet checked with a real postpaid account: it reuses the same normalized invo
 ## Examples
 
 ```bash
+# Get one line of text for a status bar, even when redirected
+digi quick --pretty
+
 # How many GB do I have left? (for scripts)
 digi usage --json | jq '.remaining_gb'
 
@@ -142,10 +174,10 @@ digi config set keep_alive_minutes 120
 
 ## Language
 
-The CLI and the app speak **English** (the default) or **Spanish**. Choose it with `digi config set language es`
-(back with `digi config set language en` or `digi config unset language`), from the app's **Settings** section
-(key `0`, or `ctrl+l` on the sign-in screen), or for one run with the `DIGI_LANG` environment variable, which wins
-over the setting (`DIGI_LANG=es digi usage`).
+The CLI and the app use **Spanish** on a Spanish system and **English** otherwise. Set a preference with
+`digi config set language es` or `digi config set language en`, in **Settings** (key `0`) or with `ctrl+l`
+on the sign-in screen. Run `digi config unset language` to follow the system again. The `DIGI_LANG` environment
+variable takes precedence over both the setting and the system (`DIGI_LANG=es digi usage`).
 
 It changes everything meant for people: the help (`digi -h`), panels and tables, notes and errors, dates
 (`30 nov 2026`) and amounts (`38,50 €`). **Machine output never changes**: JSON (keys, values, `status_label`,

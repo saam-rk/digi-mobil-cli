@@ -354,6 +354,7 @@ class Bucket(Model):
     remaining_gb: float
     total_gb: float
     unit: str = "GB"
+    measured: bool = True
 
     @property
     def percent_left(self) -> float:
@@ -361,6 +362,7 @@ class Bucket(Model):
 
     def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
         d = super().to_dict(include_raw)
+        d.pop("measured")  # Keep the existing usage JSON shape, including its zero fallback.
         d["percent_left"] = round(self.percent_left, 1)
         d["used_gb"] = round(max(self.total_gb - self.remaining_gb, 0), 3)
         return d
@@ -399,6 +401,32 @@ class Usage(Model):
     fetched_at: str
     raw: Any = None
 
+    @property
+    def available_gb(self) -> float | None:
+        """Only report a finite allowance when DIGI supplied the current amounts."""
+        if self.unlimited or not self.buckets or not all(b.measured for b in self.buckets):
+            return None
+        return self.remaining_gb
+
+    @property
+    def period_elapsed(self) -> float | None:
+        """Fraction of the period elapsed at fetch time, using the same dates as days_left."""
+        if not self.billing_start or not self.billing_end or self.days_left is None:
+            return None
+        duration = (date.fromisoformat(self.billing_end) - date.fromisoformat(self.billing_start)).days
+        if duration <= 0 or self.days_left > duration:
+            return None
+        return 1 - self.days_left / duration
+
+    @property
+    def daily_gb(self) -> float | None:
+        remaining = self.available_gb
+        if remaining is None or remaining <= 0 or not self.days_left:
+            return None
+        if self.billing_start and self.period_elapsed is None:
+            return None
+        return remaining / self.days_left
+
     def to_dict(self, include_raw: bool = False) -> dict[str, Any]:
         d = super().to_dict(include_raw)
         d["buckets"] = [b.to_dict(include_raw) for b in self.buckets]
@@ -417,8 +445,14 @@ def _bucket(gauge: dict[str, Any], key: str, kind: str) -> Bucket | None:
     total = to_gb(ini.get("amount"), ini.get("unit"))
     if not total or total <= 0:
         return None
-    remaining = to_gb(cur.get("amount"), cur.get("unit") or ini.get("unit")) or 0.0
-    return Bucket(kind=kind, label=BUCKET_LABELS[kind], remaining_gb=round(remaining, 3), total_gb=round(total, 3))
+    remaining = to_gb(cur.get("amount"), cur.get("unit") or ini.get("unit"))
+    return Bucket(
+        kind=kind,
+        label=BUCKET_LABELS[kind],
+        remaining_gb=round(remaining or 0.0, 3),
+        total_gb=round(total, 3),
+        measured=remaining is not None and 0 <= remaining <= total,
+    )
 
 
 def _active_bundle(subscriber: dict[str, Any]) -> tuple[date, dict[str, Any]] | None:
@@ -625,6 +659,10 @@ class Invoice(Model):
     url: str | None = None
     detail_urls: list[str] = field(default_factory=list)
     raw: Any = None
+
+    @property
+    def pending(self) -> bool:
+        return (self.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}
 
 
 def parse_invoice(inv: dict[str, Any]) -> Invoice:

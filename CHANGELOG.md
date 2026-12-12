@@ -2,6 +2,20 @@
 
 ## Unreleased (experiment)
 
+- `digi demo` opens the app offline with a sample account. Sign-in and PDF downloads are disabled, and demo
+  settings last until you quit.
+- `digi quick [LINE]` and `digi usage [LINE] --short` show data left, days left and prepaid balance on one line.
+  Pipes receive a single line of JSON by default. Use `--pretty` for text.
+- The sign-in screen focuses **Sign in with browser**. Press `Enter` to review the consent prompt or choose
+  **Manual sign-in** for the paste guide. The app and CLI default to Spanish on Spanish systems.
+- Interactive read commands offer to resume once after a verified sign-in when a saved session expires.
+  Scripts, JSON and CSV keep their existing errors and exit codes.
+- Home shows prepaid balance and expiry, postpaid estimates and pending invoices when available. Home and
+  Usage show a daily data budget, flag extra charges and warn when usage outpaces the billing period.
+- Home and Usage load the default mobile first and show cards as they arrive. Cards stack on small terminals.
+  Press `m` to toggle the sidebar or `esc` to open the menu. Refreshing with `r` keeps unrelated data cached,
+  and revisiting a section preserves the original query time.
+
 - Sessions no longer end 15 minutes after sign-in. Some Mi DIGI answers (a mobile line's details and services) come
   with a new `midigi_bearer`, 15 more minutes; the website keeps it and the CLI used to throw it away. The client
   now keeps a renewed `midigi_bearer` / `midigi_device` and saves it with the new expiry, so `digi usage`, `home`

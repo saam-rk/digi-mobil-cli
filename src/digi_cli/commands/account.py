@@ -5,12 +5,12 @@ from __future__ import annotations
 import typer
 
 from digi_cli import output
-from digi_cli.commands.common import all_lines, client, fetch_contracts, guard
+from digi_cli.commands.common import all_lines, client, fetch_contracts, query
 from digi_cli.models import parse_account
 from digi_cli.ui import render_account, render_contracts, render_lines
 
 
-@guard
+@query
 def me(
     reveal: bool = typer.Option(False, "--reveal", help="Show the document (DNI/NIE) unmasked."),
 ) -> None:
@@ -20,7 +20,7 @@ def me(
     output.emit(acc, render_account)
 
 
-@guard
+@query
 def contracts() -> None:
     """Contracts and the products of each one."""
     with client() as c, output.working():
@@ -28,7 +28,7 @@ def contracts() -> None:
     output.emit(data, render_contracts)
 
 
-@guard
+@query
 def lines(
     kind: str = typer.Option(None, "--kind", "-k", help="Filter: mobile, fiber, landline, tv, storage."),
 ) -> None:

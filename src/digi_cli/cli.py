@@ -167,6 +167,15 @@ def _is_interactive() -> bool:
 
 def tui() -> None:
     """Interactive app: usage, invoices, lines and more, with the keyboard or the mouse."""
+    _open_app(demo=False)
+
+
+def demo() -> None:
+    """Explore the interactive app offline with sample data. No sign-in needed."""
+    _open_app(demo=True)
+
+
+def _open_app(*, demo: bool) -> None:
     from digi_cli.errors import UsageError
 
     if not _is_interactive():
@@ -176,7 +185,10 @@ def tui() -> None:
         raise typer.Exit(UsageError.exit_code)
     from digi_cli import tui as _tui
 
-    _tui.run()
+    if demo:
+        _tui.run_demo()
+    else:
+        _tui.run()
 
 
 def _version_cb(value: bool) -> None:
@@ -221,6 +233,7 @@ def root(
 
 # Interactive app
 app.command("tui", rich_help_panel=P_APP)(tui)
+app.command("demo", rich_help_panel=P_APP)(demo)
 
 # Account and lines
 app.command("home", rich_help_panel=P_ACCOUNT)(home.home)
@@ -231,6 +244,7 @@ app.add_typer(auth.app, name="auth", rich_help_panel=P_ACCOUNT)
 
 # Usage and invoices
 app.command("usage", rich_help_panel=P_USE)(usage.usage)
+app.command("quick", rich_help_panel=P_USE)(usage.quick)
 app.add_typer(invoices.app, name="invoices", rich_help_panel=P_USE)
 app.command("recharges", rich_help_panel=P_USE)(lines_extra.recharges)
 

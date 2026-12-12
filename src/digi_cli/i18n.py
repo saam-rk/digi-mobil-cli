@@ -1,4 +1,4 @@
-"""Language of the text meant for people: English (the default) or Spanish.
+"""Language of the text meant for people: English or Spanish.
 
 The source code is written in English and every human-facing string goes through :func:`tr` (or :func:`ntr` when
 it depends on a count). The English text is the key: the Spanish catalog in ``digi_cli.locales.es`` maps it to its
@@ -8,12 +8,14 @@ Machine output never changes with the language: while the CLI writes JSON (``--j
 redirected stdout) the active language is always English, so JSON, CSV and JSON errors stay byte for byte the same.
 
 The language comes from, in order: ``DIGI_LANG``, the ``language`` setting (``digi config set language es``, or the
-app's Settings section) and the default, English. Resolving it never raises: a broken setting means English.
+app's Settings section), the system locale and finally English.
 """
 
 from __future__ import annotations
 
+import locale
 import os
+import sys
 from typing import Any
 
 DEFAULT = "en"
@@ -32,6 +34,21 @@ def normalize(value: object) -> str | None:
     return code if code in LANGUAGES else None
 
 
+def _system_language() -> str:
+    """Read the message locale without changing the process-wide locale."""
+    for key in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        value = os.environ.get(key)
+        if value:
+            # Windows shells often use C.UTF-8 for encoding even on a Spanish desktop.
+            if sys.platform == "win32" and value.split(".")[0] in {"C", "POSIX"}:
+                continue
+            return normalize(value) or DEFAULT
+    try:
+        return normalize(locale.getlocale()[0]) or DEFAULT
+    except (ValueError, locale.Error):
+        return DEFAULT
+
+
 def resolve() -> str:
     """The configured language, without caching it. Never raises."""
     env = normalize(os.environ.get(ENV_VAR))
@@ -46,9 +63,9 @@ def resolve() -> str:
         path = config.config_dir(create=False) / "settings.json"
         data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         saved = normalize(data.get("language")) if isinstance(data, dict) else None
-    except Exception:  # an unreadable settings file must not break the CLI: fall back to English
+    except Exception:  # an unreadable settings file must not break the CLI
         saved = None
-    return saved or DEFAULT
+    return saved or _system_language()
 
 
 def language() -> str:

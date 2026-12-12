@@ -58,7 +58,7 @@ def test_translations_keep_placeholders_and_markup(key: str) -> None:
 # -- choosing the language ---------------------------------------------------------------------------------------
 
 
-def test_english_is_the_default_and_unknown_text_passes_through() -> None:
+def test_english_locale_and_unknown_text_passes_through() -> None:
     assert i18n.language() == "en"
     output.STATE.json = False
     assert i18n.tr("Usage") == "Usage"
@@ -77,11 +77,28 @@ def test_the_language_comes_from_the_env_then_the_setting(monkeypatch: pytest.Mo
     assert i18n.resolve() == "es"
 
 
-def test_a_broken_settings_file_means_english() -> None:
+def test_a_broken_settings_file_falls_back_to_the_locale(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LC_ALL", "es_ES.UTF-8")
     config.settings_path().write_text("{not json", encoding="utf-8")
-    assert i18n.resolve() == "en"
+    assert i18n.resolve() == "es"
     config.settings_path().write_text(json.dumps({"language": 42}), encoding="utf-8")
+    assert i18n.resolve() == "es"
+
+
+def test_spanish_system_locale_is_a_fallback_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LC_ALL")
+    monkeypatch.setenv("LANG", "fr_FR.UTF-8")
+    monkeypatch.setenv("LC_MESSAGES", "es-MX")
+    assert i18n.resolve() == "es"
+    monkeypatch.delenv("LC_MESSAGES")
     assert i18n.resolve() == "en"
+    monkeypatch.delenv("LANG")
+    monkeypatch.setattr(i18n.locale, "getlocale", lambda: ("es_ES", "cp1252"))
+    assert i18n.resolve() == "es"
+    config.save_settings({"language": "en"})
+    assert i18n.resolve() == "en"
+    monkeypatch.setenv("DIGI_LANG", "es")
+    assert i18n.resolve() == "es"
 
 
 def test_config_set_language_validates_and_normalizes() -> None:
@@ -387,6 +404,7 @@ def test_the_sign_in_screen_can_switch_language(fake) -> None:
 def test_ctrl_l_switches_language_while_typing_the_cookie(fake) -> None:
     async def scenario(digi: DigiApp, pilot: Pilot[None]) -> None:
         assert isinstance(digi.screen, LoginScreen)
+        await pilot.click("#manual-login")
         assert digi.focused is not None and digi.focused.id == "cookie-input"
         await pilot.press("ctrl+l")
         await settle(digi, pilot)

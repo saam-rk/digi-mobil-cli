@@ -11,3 +11,15 @@ def run() -> None:
     from digi_cli.tui.app import DigiApp
 
     DigiApp().run()
+
+
+def run_demo() -> None:
+    from digi_cli import i18n
+    from digi_cli.tui.app import DigiApp
+    from digi_cli.tui.demo import DemoService
+
+    previous = i18n.language()
+    try:
+        DigiApp(service=DemoService()).run()
+    finally:
+        i18n.set_language(previous)

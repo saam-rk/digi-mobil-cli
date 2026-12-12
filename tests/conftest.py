@@ -108,7 +108,8 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("DIGI_CONFIG_DIR", str(tmp_path / "cfg"))
     for var in ("DIGI_TOKEN", "DIGI_UUID", "DIGI_COOKIE", "DIGI_API_BASE", "DIGI_OUTPUT", "NO_COLOR", "DIGI_LANG"):
         monkeypatch.delenv(var, raising=False)
-    # English unless a test picks another language: read again from this test's (empty) settings.
+    # Keep the default independent of the computer's locale. Each test can override it.
+    monkeypatch.setenv("LC_ALL", "en_US.UTF-8")
     monkeypatch.setattr(i18n, "_current", None)
     monkeypatch.setattr(common, "MIN_INTERVAL", 0.0)
     monkeypatch.delenv("DIGI_BROWSER", raising=False)

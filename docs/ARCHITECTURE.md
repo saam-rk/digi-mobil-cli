@@ -28,15 +28,31 @@ flowchart LR
 | Sign-in | `login.py` | Shared by `digi auth login` and the app: waits for the sign-in window's session, verifies it with an injected `verify` function, explains a rejected paste; cancellation, timeout and verification limits | Save the session (the caller does, only after success) |
 | Sign-in window | `browser.py` | Finds a Chromium-based browser, starts it with a temporary profile on the Mi DIGI login page, reads cookies through browser-level DevTools calls (`Target.getTargets`, `Storage.getCookies`, `Browser.close`) over a minimal loopback WebSocket, deletes the profile | Touch the page: no navigation, scripts, input or form filling |
 | Errors | `errors.py` | Exception hierarchy with an exit code and a hint | — |
-| App (TUI) | `tui/*.py` | Textual app: sidebar, sections and sign-in. `service.py` keeps **one** `DigiClient` behind a lock (CLI pacing, no parallel requests) and caches answers until the user refreshes; rendering reuses `ui.py` | Fetch on a timer; import Textual unless the app is opened |
+| App (TUI) | `tui/*.py` | Textual sidebar, sections and sign-in. `service.py` serializes requests through a single `DigiClient`. Rendering reuses `ui.py` | Refresh sections on a timer |
+| Offline demo | `tui/demo.py` | Runs the same sections and normalizers with an `httpx.MockTransport`, synthetic account and in-memory settings | Use the saved session, contact DIGI or download PDFs |
 
 ## Flow of `digi usage`
 
 1. `session.load()` takes the session from `DIGI_TOKEN` or from `session.json`. If there is none, `NotAuthenticated` → exit 3.
-2. `client.get_contracts(uuid)` → `models.parse_contracts()` → list of `Line`.
+2. `common.fetch_contracts(client)` → `models.parse_contracts()` → `common.all_lines()`.
 3. `select_line(lines, "6xx…")` looks up by number, alias, ID or index.
-4. `client.get_mobile_details(pkg_id, prepaid=...)` → `models.parse_usage()`.
-5. `output.emit(usage, render=ui.render_usage)`, as JSON or as panels with gauges.
+4. `client.mobile_details(line.id, line.is_prepaid)` → `models.parse_usage()`.
+5. `output.emit(usage, render=ui.render_usage)` renders JSON or a panel with gauges. `quick` and `usage --short`
+   share a one-line formatter and a four-field JSON object.
+
+Read commands opt into `@query` only if they can safely restart before writing a result. On `AuthExpired`,
+an interactive query can run the same verified sign-in flow as `auth login` and reopen the client once.
+JSON, CSV, redirected streams and environment credentials skip [recovery](AUTHENTICATION.md#when-a-session-expires).
+
+## Interactive data loading
+
+Home and Usage request the default mobile first and render cards as answers arrive. The service caches results
+with their fetch times. Each section tracks its reads, including cache hits, so it can show the original query
+time or range. Refreshing with `r` keeps unrelated entries. The only scheduled request is session renewal while
+the user is active.
+
+`Usage` computes the daily budget and the fraction of the period elapsed from the same measurements and dates
+shown on screen. These properties drive the advice in `ui.py` and leave the full `usage` JSON schema unchanged.
 
 ## Output contract
 
@@ -58,6 +74,7 @@ flowchart LR
 | 6 | `network` | No connection, DNS or timeout |
 | 7 | `api_changed` | The response does not have the expected shape |
 | 8 | `blocked` | 403, 429 or captcha: the CLI stops and does not push further |
+| 130 | `cancelled` | The user cancelled sign-in |
 
 ## Decisions
 

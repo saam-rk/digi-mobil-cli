@@ -16,7 +16,7 @@ from typer.exceptions import TyperException
 
 from digi_cli import config, output, session
 from digi_cli.api.client import DigiClient, debug_logger
-from digi_cli.errors import DigiError, NotFound, UsageError
+from digi_cli.errors import AuthExpired, DigiError, NotFound, UsageError
 from digi_cli.i18n import mark, tr
 from digi_cli.models import KIND_LABELS, Contract, Line, parse_contracts, parse_packages
 from digi_cli.ui import contract_title
@@ -49,6 +49,25 @@ def guard(fn: F) -> F:
             _fail(_os_error(exc))
         except Exception as exc:
             _fail(_unexpected(exc))
+
+    return wrapper  # type: ignore[return-value]
+
+
+def query(fn: F) -> F:
+    """Guard a read-only command that emits its result only after all requests have succeeded."""
+
+    @guard
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except AuthExpired:
+            from digi_cli.commands import auth
+
+            if output.STATE.json or kwargs.get("fmt", "").strip().lower() == "csv" or not auth.sign_in_again():
+                raise
+        # Re-open the client and resolve selectors against the new session. A second expiry goes to guard.
+        return fn(*args, **kwargs)
 
     return wrapper  # type: ignore[return-value]
 
@@ -118,6 +137,9 @@ def fetch_contracts(c: DigiClient) -> list[Contract]:
                 ct.lines = parse_packages(c.packages_by_contract(ct.id), ct.id)
             except NotFound:
                 ct.lines = []
+            if ct.is_prepaid is None and ct.lines:
+                # Match parse_contracts when DIGI sends the packages in a separate response.
+                ct.is_prepaid = all(line.is_prepaid for line in ct.lines)
     return contracts
 
 

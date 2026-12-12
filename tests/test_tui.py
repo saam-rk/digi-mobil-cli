@@ -7,6 +7,7 @@ import io
 import json
 import threading
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -88,13 +89,18 @@ def test_home_shows_usage_other_products_and_billing(fake, logged_in) -> None:
         text = body(app, "home")
         assert "94.4 GB" in text and "Unlimited data" in text and "Tarjeta viajes" in text
         assert "Fibra 1 Gb" in text and "Billing" in text and "€38.50" in text
+        assert "€36.75" in text and "€0.15" in text and "1 invoice pending payment" in text
+        assert "€4.35" in text and "top-ups" in text and "invoices" in text
 
     run_app(scenario)
 
 
 def test_sections_load_lazily_and_are_cached_until_refresh(fake, logged_in) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
-        assert not any("/invoices" in p for p in fake.paths())
+        # Home checks the full history for older unpaid invoices, then Invoices reuses it.
+        assert fake.paths().count("/v2/contract/500001/invoices") == 1
+        assert "/v2/getLastInvoice" not in fake.paths()
+        assert "/v2/getTopupHistory" not in fake.paths()
         await press(app, pilot, "3")
         assert fake.paths().count("/v2/contract/500001/invoices") == 1
         assert app.sections["invoices"].query_one(DataTable).row_count == 6
@@ -109,6 +115,93 @@ def test_sections_load_lazily_and_are_cached_until_refresh(fake, logged_in) -> N
         assert fake.paths().count("/v2/contract/500001/invoices") == 2
 
     run_app(scenario)
+
+
+def test_default_line_comes_first_even_beyond_the_home_limit(fake, logged_in, monkeypatch) -> None:
+    monkeypatch.setattr("digi_cli.tui.service.HOME_MAX_LINES", 1)
+    config.save_settings({"default_line": "Tarjeta viajes"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert fake.paths()[:2] == ["/v2/getUserContracts", "/v2/prepaid-mobiles/9101"]
+        assert "€4.35" in body(app, "home") and "94.4 GB" not in body(app, "home")
+        await press(app, pilot, "2")
+        text = body(app, "usage")
+        assert text.index("€4.35") < text.index("94.4 GB")
+        assert fake.paths().count("/v2/prepaid-mobiles/9101") == 1
+
+    run_app(scenario)
+
+
+def test_refresh_reuses_unrelated_data_and_displays_fetch_times(fake, logged_in, monkeypatch) -> None:
+    clock = datetime(2026, 12, 12, 9, 15)
+    monkeypatch.setattr("digi_cli.tui.service._now", lambda: clock)
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        nonlocal clock
+        assert "updated 09:15" in title(app, "home")
+        await press(app, pilot, "4", "8")
+        clock = clock.replace(hour=10, minute=30)
+        calls = len(fake.calls)
+        await press(app, pilot, "2", "3", "9", "2")
+        assert len(fake.calls) == calls
+        for key in ("usage", "invoices", "account"):
+            assert "updated 09:15" in title(app, key)
+        changed = load("prepaid_mobile.json")
+        changed["data"]["subscriber"]["balance"] = 7
+        fake.overrides["/v2/prepaid-mobiles/9101"] = lambda _: httpx.Response(200, json=changed)
+        await press(app, pilot, "r")
+        assert fake.paths()[calls:] == [
+            "/v2/postpaid-mobiles/9001",
+            "/v2/postpaid-mobiles/9002",
+            "/v2/prepaid-mobiles/9101",
+        ]
+        assert "updated 10:30" in title(app, "usage") and "€7.00" in body(app, "usage")
+        await press(app, pilot, "1", "3", "4", "8")
+        assert "€7.00" in body(app, "home") and "09:15–10:30" in title(app, "home")
+        assert "updated 09:15" in title(app, "notifications")
+        assert len(fake.calls) == calls + 3
+        await press(app, pilot, "r", "1")
+        assert fake.paths()[calls + 3 :] == ["/v2/user-notifications"]
+
+    run_app(scenario)
+
+
+def test_partial_home_recovers_when_another_section_gets_the_missing_data(fake, logged_in) -> None:
+    fake.overrides["/v2/getUserInfo"] = lambda _: httpx.Response(404)
+    fake.overrides["/v2/prepaid-mobiles/9101"] = lambda _: httpx.Response(404)
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert "Account:" in body(app, "home") and "€4.35" not in body(app, "home")
+        fake.overrides.clear()
+        await press(app, pilot, "9", "2")
+        count = len(fake.calls)
+        await press(app, pilot, "1")
+        assert len(fake.calls) == count
+        assert "Hello, Ana" in title(app, "home") and "€4.35" in body(app, "home")
+        assert "Account:" not in body(app, "home")
+
+    run_app(scenario)
+
+
+def test_home_checks_older_unpaid_bills_and_tolerates_missing_estimates(fake, logged_in) -> None:
+    history = load("invoices.json")
+    items = history["data"]["invoices"]
+    items[0]["status"] = "paid"
+    items[1]["status"] = "partiallyPayed"
+    items[2]["status"] = "unpaid"
+    fake.overrides["/v2/contract/500001/invoices"] = lambda _: httpx.Response(200, json=history)
+    fake.overrides["/v2/contracts/500001/estimated-invoice"] = lambda _: httpx.Response(404)
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        text = body(app, "home")
+        assert "2 invoices pending payment" in text and "Next invoice" not in text
+        assert "€38.50" in text and "Paid" in text
+
+    run_app(scenario)
+
+    result = CliRunner().invoke(cli_app, ["--pretty", "--plain", "home"])
+    assert result.exit_code == 0 and "2 invoices pending payment" in result.stdout
+    assert "€4.35" in result.stdout and "Outside plan" in result.stdout
 
 
 def test_every_section_renders(fake, logged_in) -> None:
@@ -154,6 +247,50 @@ def test_small_terminal_renders_without_errors(fake, logged_in) -> None:
     run_app(scenario, size=(80, 24))
 
 
+def test_narrow_usage_keeps_all_details_with_the_menu_open_or_closed(fake, logged_in) -> None:
+    config.save_settings({"language": "es"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        sidebar = app.query_one("#sidebar")
+        assert not sidebar.display
+        scroll = app.sections["home"].query_one(".section-scroll")
+        assert app.focused is scroll
+        await press(app, pilot, "down")
+        assert scroll.scroll_y > 0
+        await press(app, pilot, "escape")
+        assert sidebar.display and app.focused is app.query_one("#nav")
+        await press(app, pilot, "2")
+        assert not sidebar.display
+        for expected in (True, False):
+            await press(app, pilot, "m")
+            assert sidebar.display is expected
+            section = app.sections["usage"]
+            # Render with the actual available width, not the test helper's wide console.
+            console = Console(width=section.body.size.width, file=io.StringIO(), theme=THEME, record=True)
+            console.print(section.body.content)
+            text = console.export_text()
+            for value in ("31,4 GB", "Periodo", "Saldo", "4,35 €", "Fuera de tarifa", "0,15 €"):
+                assert value in text
+        await pilot.resize_terminal(125, 36)
+        await settle(app, pilot)
+        assert "4,35 €" in body(app, "usage")
+        assert fake.paths().count("/v2/getUserContracts") == 1
+
+    run_app(scenario, size=(80, 24))
+
+
+def test_resize_hides_a_focused_menu_without_losing_keyboard_navigation(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert app.focused is app.query_one("#nav")
+        await pilot.resize_terminal(80, 24)
+        await settle(app, pilot)
+        assert app.focused is app.sections["home"].query_one(".section-scroll")
+        await press(app, pilot, "escape")
+        assert app.focused is app.query_one("#nav")
+
+    run_app(scenario)
+
+
 def test_topups_start_on_the_prepaid_line(fake, logged_in) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         await press(app, pilot, "4")
@@ -164,12 +301,19 @@ def test_topups_start_on_the_prepaid_line(fake, logged_in) -> None:
     assert req.url.params["phoneNumber"] == "600000003"
 
 
-def test_prepaid_only_account_never_asks_for_invoices(fake, logged_in) -> None:
+@pytest.mark.parametrize("separate_packages", [False, True])
+def test_prepaid_only_account_never_asks_for_invoices(fake, logged_in, separate_packages) -> None:
     contracts = load("contracts.json")
     contracts["data"]["getUserContracts"] = [c for c in contracts["data"]["getUserContracts"] if c["id"] == "500002"]
+    if separate_packages:
+        packages = contracts["data"]["getUserContracts"][0].pop("packages")
+        fake.overrides["/v2/getUserPackagesByContract"] = lambda _: httpx.Response(200, json={"data": packages})
     fake.overrides["/v2/getUserContracts"] = lambda req: httpx.Response(200, json=contracts)
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        home = body(app, "home")
+        assert "Balance" in home and "€4.35" in home and "Bundle ends" in home
+        assert "top-ups" in home and "invoices" not in home.lower()
         await press(app, pilot, "3")
         assert "Prepaid contracts have no invoices" in body(app, "invoices")
 
@@ -196,8 +340,10 @@ def test_puk_is_masked_and_only_requested_on_demand(fake, logged_in) -> None:
 
 def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in) -> None:
     gate = threading.Event()
+    started = threading.Event()
 
     def slow(request: httpx.Request) -> httpx.Response:
+        started.set()
         gate.wait(5)  # DIGI "answers" only once every key below has been pressed
         return httpx.Response(200, json=load("user_info.json"))
 
@@ -205,10 +351,13 @@ def test_holding_refresh_while_loading_does_not_pile_up_requests(fake, logged_in
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         await pilot.pause()
-        assert app.sections["home"].loading
+        assert await asyncio.to_thread(started.wait, 5)
+        assert app.sections["home"].fetching
+        assert not app.sections["home"].loading
+        assert "94.4 GB" in body(app, "home") and "Unlimited data" not in body(app, "home")
         for _ in range(6):
             await pilot.press("r")  # these land while Home is still loading
-        assert app.sections["home"].loading
+        assert app.sections["home"].fetching
         gate.set()
         await settle(app, pilot)
         assert "Hello, Ana" in title(app, "home")
@@ -304,7 +453,7 @@ def test_block_stops_requests_from_already_queued_sections(fake, logged_in) -> N
         await pilot.pause()
         release.set()
         await settle(app, pilot)
-        assert fake.paths() == ["/v2/getUserInfo"]
+        assert fake.paths() == ["/v2/getUserContracts", "/v2/postpaid-mobiles/9001", "/v2/getUserInfo"]
         await press(app, pilot, "r")
         assert fake.paths()[-1] == "/v2/user-notifications"
 
@@ -407,10 +556,38 @@ def test_account_calls_the_session_active_only_when_digi_answered(fake, logged_i
 
 
 def test_home_warns_when_the_latest_invoice_fails(fake, logged_in) -> None:
+    fake.overrides["/v2/contract/500001/invoices"] = lambda req: httpx.Response(404)
     fake.overrides["/v2/getLastInvoice"] = lambda req: httpx.Response(500, json={"_error": {"message": "x"}})
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         assert "Latest invoice of Casa:" in body(app, "home")
+
+    run_app(scenario)
+
+
+def test_selecting_a_second_line_supersedes_a_slow_services_request(fake, logged_in) -> None:
+    entered, release = threading.Event(), threading.Event()
+
+    def delayed(request: httpx.Request) -> httpx.Response:
+        entered.set()
+        release.wait(5)
+        return httpx.Response(200, json=load("services.json"))
+
+    fake.overrides["/v2/getPackageServicesStatus"] = delayed
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.press("6")
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            # This is the same callback as choosing the next mobile in the Lines table.
+            app.open_line(app.service.mobile_lines()[1])
+            assert app.current == "line"
+        finally:
+            release.set()
+        await settle(app, pilot)
+        assert app.sections["line"].data["line"].id == "9002"
+        assert "600 000 002" in title(app, "line")
+        assert "/v2/getPukNumberByMsisdn" not in fake.paths()
 
     run_app(scenario)
 
@@ -461,6 +638,7 @@ def test_cancelled_import_does_not_replace_session(fake, monkeypatch) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         app.action_login()
         await pilot.pause()
+        await pilot.click("#manual-login")
         app.screen.query_one(Input).value = midigi_cookie(make_jwt(sub="new"))
         await pilot.press("enter")
         assert await asyncio.to_thread(entered.wait, 5)
@@ -479,6 +657,7 @@ def test_login_imports_verifies_and_saves_the_session(fake) -> None:
 
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         assert isinstance(app.screen, LoginScreen)
+        await pilot.click("#manual-login")
         app.screen.query_one("#cookie-input", Input).value = f"cookie: _ga=1; midigi={midigi_cookie(token)}"
         await press(app, pilot, "enter")
         assert not isinstance(app.screen, LoginScreen)
@@ -491,6 +670,7 @@ def test_login_imports_verifies_and_saves_the_session(fake) -> None:
 
 def test_login_rejects_garbage_without_saving(fake) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        await pilot.click("#manual-login")
         app.screen.query_one("#cookie-input", Input).value = "hello there"
         await press(app, pilot, "enter")
         assert isinstance(app.screen, LoginScreen)

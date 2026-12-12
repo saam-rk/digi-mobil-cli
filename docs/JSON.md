@@ -7,6 +7,7 @@ The examples come from the synthetic fixtures in `tests/fixtures/`, not from a r
 
 ## General rules
 
+- `digi demo` and `digi tui` open the interactive app and require a terminal. Without one they exit with code 2.
 - **stdout** carries only the result; **stderr** carries errors (as JSON). With `--verbose`, stderr also gets
   the request log, which is not JSON.
 - Fields are always present. A value DIGI did not send is `null` (masked fields such as `document` are `""`);
@@ -98,6 +99,24 @@ Every product in the account: a mobile, a fiber connection, a landline, TV or st
 | `detail_urls` | [string] | URLs of the usage breakdown PDFs |
 
 ## Commands
+
+### `digi quick [LINE]` · `digi usage [LINE] --short` → object
+
+Both forms return one line of JSON for a single mobile, using the same selectors and default as `usage`.
+
+```json
+{"remaining_gb": 6.2, "unlimited": false, "days_left": 12, "balance_eur": 4.35}
+```
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `remaining_gb` | number \| null | Total GB left. `null` if data is unlimited or the measurements are missing or inconsistent |
+| `unlimited` | bool | Whether the plan has unlimited data |
+| `days_left` | int \| null | Days until the period or bundle ends, zero on the last day, `null` if unknown |
+| `balance_eur` | number \| null | Prepaid balance, `null` on postpaid lines or if unknown |
+
+These four fields are the entire result, even with `--raw`. Use the full `usage` command for line details or
+all mobiles. JSON queries never prompt for a new session.
 
 ### `digi usage [LINE]` → object · `digi usage --all` → array
 
@@ -193,7 +212,8 @@ Where each figure comes from:
 
 ### `digi home` → object
 
-Everything at once. It makes several requests: for a single question prefer the specific command.
+This summary makes several requests. For the next estimate or pending payments shown in the app, query
+`digi invoices next` or `digi invoices list` separately.
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -316,7 +336,7 @@ It writes files to disk (`-o DIR`, the current folder by default) and never over
 Offline: it does not contact DIGI. Exit 3 if the local session is missing or known to be expired.
 The expiry comes from the session's `midigi_bearer` cookie (a JWT that ends the session 15 minutes after sign-in
 or after its last renewal), or from the token when it is a JWT. Commands that ask DIGI for a mobile line's details
-or services (`usage`, `services`, `home`, `auth refresh`) renew it and save the new expiry.
+or services (`quick`, `usage`, `services`, `home`, `auth refresh`) can renew it and save the new expiry.
 A successful offline check does not prove DIGI will accept the token or cookies.
 
 `--check` makes one request to DIGI when there is a session that has not expired. A session known to have expired

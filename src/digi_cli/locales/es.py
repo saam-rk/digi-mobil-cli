@@ -6,6 +6,23 @@ speaks to the person as «tú», like DIGI does.
 """
 
 MESSAGES: dict[str, str] = {
+    # -- sign-in screen -------------------------------------------------------------------------------------------
+    "Manual sign-in": "Acceso manual",
+    "This app never sees your password.": "Tu contraseña nunca pasa por esta aplicación.",
+    "Paste the Cookie header here (hidden)": "Pega aquí la cabecera Cookie (oculta)",
+    "[bold]1.[/] Sign in to Mi DIGI in your browser.\n"
+    "[bold]2.[/] Press [digi.accent]F12[/], open [bold]Network[/] and reload the page.\n"
+    "[bold]3.[/] Select a [bold]GET[/] request to [digi.accent]midigi-backend-es[/]. "
+    "Under Request Headers, copy the full [bold]cookie[/] value.\n"
+    "[bold]4.[/] Paste it below and press [digi.accent]Enter[/]. "
+    "It stays hidden and is only saved on this computer.": (
+        "[bold]1.[/] Inicia sesión en Mi DIGI en tu navegador.\n"
+        "[bold]2.[/] Pulsa [digi.accent]F12[/], abre [bold]Red (Network)[/] y recarga la página.\n"
+        "[bold]3.[/] Selecciona una petición [bold]GET[/] a [digi.accent]midigi-backend-es[/]. "
+        "En Request Headers, copia el valor completo de [bold]cookie[/].\n"
+        "[bold]4.[/] Pégalo abajo y pulsa [digi.accent]Enter[/]. "
+        "Queda oculto y solo se guarda en este ordenador."
+    ),
     # -- api/client.py --------------------------------------------------------------------------------------------
     "The contract does not exist or is not valid.": "El contrato no existe o no es válido.",
     "DIGI cannot find the user of this session.": "DIGI no encuentra el usuario de esta sesión.",
@@ -141,6 +158,9 @@ MESSAGES: dict[str, str] = {
         "No se ha elegido ningún navegador automáticamente. Pega la sesión o define DIGI_BROWSER para elegir uno."
     ),
     "Sign in with a browser window": "Iniciar sesión con una ventana del navegador",
+    "[Y/n]": "[S/n]",
+    "[y/N]": "[s/N]",
+    "Your session has expired. Sign in again?": "Tu sesión ha caducado. ¿Quieres iniciar sesión de nuevo?",
     "Open the sign-in window?": "¿Abrir la ventana de inicio de sesión?",
     "Starting…": "Iniciando…",
     "No window opened. Paste the session instead (Ctrl+C to quit).": (
@@ -430,26 +450,6 @@ MESSAGES: dict[str, str] = {
     "Hello, {name}! Session imported.": "¡Hola, {name}! Sesión importada.",
     "Hello! Session imported.": "¡Hola! Sesión importada.",
     # -- tui/screens.py -------------------------------------------------------------------------------------------
-    "[bold]Recommended:[/] [digi.accent]Sign in with browser[/] ([digi.accent]ctrl+b[/]): sign in on Mi DIGI as "
-    "usual (2FA and captcha included) and this screen continues by itself.\n\n"
-    "[bold]No browser on this computer?[/] Paste the session instead:\n"
-    "[bold]1.[/] Sign in to Mi DIGI in any browser ([digi.accent]Open Mi DIGI[/] opens your usual one).\n"
-    "[bold]2.[/] [digi.accent]F12[/] → [bold]Network[/] → reload → a [bold]GET[/] request to\n"
-    "   [digi.accent]midigi-backend-es[/] (not OPTIONS) → Request Headers → [bold]cookie[/] → copy the whole value.\n"
-    "[bold]3.[/] Paste it below and press [digi.accent]Enter[/]. It stays hidden and is only saved on this "
-    "computer.\n\n"
-    "[muted]The app never asks for your password or tries to get around the captcha.[/]": (
-        "[bold]Recomendado:[/] [digi.accent]Acceder con navegador[/] ([digi.accent]ctrl+b[/]): inicia sesión en "
-        "Mi DIGI como siempre (2FA y captcha incluidos) y esta pantalla sigue sola.\n\n"
-        "[bold]¿No hay navegador en este ordenador?[/] Pega la sesión:\n"
-        "[bold]1.[/] Inicia sesión en Mi DIGI en cualquier navegador ([digi.accent]Abrir Mi DIGI[/] abre el "
-        "habitual).\n"
-        "[bold]2.[/] [digi.accent]F12[/] → [bold]Red (Network)[/] → recarga → una petición [bold]GET[/] a "
-        "[digi.accent]midigi-backend-es[/] (no OPTIONS) → Request Headers → [bold]cookie[/] → copia el valor "
-        "entero.\n"
-        "[bold]3.[/] Pégalo abajo y pulsa [digi.accent]Enter[/]. Queda oculto y solo se guarda en este ordenador.\n\n"
-        "[muted]La app nunca te pide la contraseña ni intenta saltarse el captcha.[/]"
-    ),
     "A separate {browser} window opens on Mi DIGI with a new, empty profile: your usual browser profile, its cookies "
     "and saved passwords are not used.\n\n"
     "You sign in yourself on DIGI's website (2FA and captcha included). The app never sees your password or codes "
@@ -474,10 +474,9 @@ MESSAGES: dict[str, str] = {
     "DIGI_TOKEN is set in your environment: it takes precedence over the session you import.": (
         "DIGI_TOKEN está definida en tu entorno: tiene prioridad sobre la sesión que importes."
     ),
-    "Or paste the Cookie header here (hidden)": "O pega aquí la cabecera Cookie (oculto)",
     "Import session": "Importar sesión",
     "Cancel browser sign-in": "Cancelar acceso con navegador",
-    "Sign in with browser ↗": "Acceder con navegador ↗",
+    "Sign in with browser ↗": "Iniciar sesión con navegador ↗",
     "Browser sign-in cancelled. The saved session was not changed.": (
         "Inicio de sesión con navegador cancelado. La sesión guardada no ha cambiado."
     ),
@@ -545,6 +544,9 @@ MESSAGES: dict[str, str] = {
     "updated {time}": "actualizado {time}",
     "File operation failed: {error}": "Ha fallado la operación con el archivo: {error}",
     "Home": "Inicio",
+    "Loading…": "Cargando…",
+    "Show or hide the menu": "Mostrar u ocultar el menú",
+    "top-ups": "recargas",
     "Hello, {name}": "Hola, {name}",
     "Hello": "Hola",
     "Other products": "Otros productos",
@@ -556,6 +558,20 @@ MESSAGES: dict[str, str] = {
     "all actions": "todas las acciones",
     "Usage": "Consumo",
     "Usage · {n} lines": "Consumo · {n} líneas",
+    "Show remaining data, days and prepaid balance on one line.": (
+        "Muestra los datos, los días restantes y el saldo de prepago en una sola línea."
+    ),
+    "One-line summary, like digi quick.": "Resumen en una línea, como digi quick.",
+    "Choose either --short or --all.": "Elige entre --short y --all.",
+    "{amount} balance": "{amount} de saldo",
+    "Daily budget": "Presupuesto diario",
+    "{amount}/day": "{amount}/día",
+    "Less than 1 GB left.": "Queda menos de 1 GB.",
+    "{used}% of data used in {elapsed}% of the period.": (
+        "Has consumido el {used} % de tus datos en el {elapsed} % del periodo."
+    ),
+    "Your bundle ends tomorrow.": "Tu bono vence mañana.",
+    "Period ends": "Fin del periodo",
     "{n} mobile line": "{n} línea móvil",
     "{n} mobile lines": "{n} líneas móviles",
     "There are no mobile lines in this account.": "No hay líneas móviles en esta cuenta.",
@@ -969,6 +985,15 @@ MESSAGES: dict[str, str] = {
     "Quit the application as soon as possible": "Sale de la aplicación cuanto antes",
     "Screenshot": "Captura",
     "Save an SVG 'screenshot' of the current screen": "Guarda una «captura» SVG de la pantalla actual",
+    "DEMO": "DEMO",
+    "Explore the interactive app offline with sample data. No sign-in needed.": (
+        "Explora la aplicación sin conexión y con datos de ejemplo. No necesitas iniciar sesión."
+    ),
+    "Offline demo\nSample data": "Demo sin conexión\nDatos de ejemplo",
+    "Reload the sample data (key r)": "Vuelve a cargar los datos de ejemplo (tecla r)",
+    "Sign-in is unavailable in the demo.": "El inicio de sesión no está disponible en la demo.",
+    "PDFs are unavailable in the demo.": "Los PDF no están disponibles en la demo.",
+    "Changes last only for this demo.": "Los cambios se descartan al salir de la demo.",
     "Theme": "Tema",
     "Change the current theme": "Cambia el tema actual",
 }

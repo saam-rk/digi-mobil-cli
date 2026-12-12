@@ -76,7 +76,8 @@ def fmt_num(x: float | None, decimals: int = 2) -> str:
         return "—"
     if abs(x - round(x)) < 1e-9:
         return _separators(f"{round(x):,}")
-    return _separators(f"{x:,.{decimals}f}".rstrip("0").rstrip("."))
+    rounded = f"{x:,.{decimals}f}"
+    return _separators(rounded.rstrip("0").rstrip(".") if decimals else rounded)
 
 
 def fmt_time_left(minutes: float) -> str:
@@ -426,8 +427,8 @@ def _allowance_amount(x: float | None, unit: str) -> str:
 def allowances_grid(allowances: list[Allowance]) -> Table:
     """Breakdown by data, calls and SMS: what is left of each, or ``Unlimited``, grouped by bundle."""
     g = Table.grid(padding=(0, 2))
-    g.add_column(style="label", no_wrap=True, min_width=10)
-    g.add_column(no_wrap=True)
+    g.add_column(style="label")
+    g.add_column()
     previous_bundle = (None, None)
     for a in allowances:
         bundle = (a.bundle, a.bundle_end)
@@ -451,21 +452,86 @@ def allowances_grid(allowances: list[Allowance]) -> Table:
     return g
 
 
-def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) -> Group:
-    width = bar_width or (16 if compact else BAR_WIDTH)
-    parts: list[RenderableType] = [_line_header(u.line), Text("")]
+def quick_summary(u: Usage) -> str:
+    parts = [tr("Unlimited data") if u.unlimited else fmt_gb(u.available_gb)]
+    if u.days_left is not None:
+        parts.append(ntr("{n} day left", "{n} days left", u.days_left))
+    if u.line.is_prepaid and u.balance_eur is not None:
+        parts.append(tr("{amount} balance", amount=fmt_eur(u.balance_eur)))
+    return " · ".join(parts)
 
-    # Headline figure
+
+def _usage_headline(u: Usage) -> Text:
     hero = Text()
     if u.unlimited:
         hero.append_text(gradient_text("∞  " + tr("Unlimited data"), GRAD_HERO))
     else:
-        hero.append_text(gradient_text(fmt_gb(u.remaining_gb), GRAD_HERO))
+        hero.append_text(gradient_text(fmt_gb(u.available_gb), GRAD_HERO))
         hero.append("  " + tr("available"), style="muted")
         if u.total_gb:
             hero.append("  " + tr("of {total}", total=fmt_gb(u.total_gb)), style="muted")
-    parts.append(hero)
-    parts.append(Text(""))
+    return hero
+
+
+def _usage_advice(u: Usage) -> list[Text]:
+    notes: list[Text] = []
+    if u.daily_gb is not None:
+        notes.append(
+            Text.assemble(
+                (tr("Daily budget") + "   ", "label"), (tr("{amount}/day", amount=fmt_gb(u.daily_gb)), "bold")
+            )
+        )
+    remaining = u.available_gb
+    if remaining is not None:
+        if remaining < 1:
+            notes.append(Text("! " + tr("Less than 1 GB left."), style="warn"))
+        elapsed = u.period_elapsed
+        if elapsed is not None and 0 < elapsed < 1 and u.total_gb:
+            used = round(100 * (1 - remaining / u.total_gb))
+            if used > round(100 * elapsed):
+                notes.append(
+                    Text(
+                        "! "
+                        + tr(
+                            "{used}% of data used in {elapsed}% of the period.", used=used, elapsed=round(100 * elapsed)
+                        ),
+                        style="warn",
+                    )
+                )
+    if u.line.is_prepaid and u.days_left == 1:
+        notes.append(Text("! " + tr("Your bundle ends tomorrow."), style="warn"))
+    return notes
+
+
+def usage_summary(u: Usage, width: int) -> Group:
+    """The same at-a-glance figures in both Home views."""
+    hero = _usage_headline(u)
+    parts: list[RenderableType] = [hero]
+    if u.available_gb is not None and u.total_gb:
+        fraction = u.available_gb / u.total_gb
+        parts.append(Text.assemble(bar(fraction, GRAD_PRODUCT, min(30, max(6, width - 14))), f"  {fraction:.0%}"))
+    dates = []
+    if u.billing_end:
+        label = tr("Bundle ends") if u.line.is_prepaid else tr("Period ends")
+        dates.append(f"{label}  {fmt_date(u.billing_end, False)}")
+    if u.days_left is not None:
+        dates.append(ntr("{n} day left", "{n} days left", u.days_left))
+    if dates:
+        parts.append(Text(" · ".join(dates), style="muted"))
+    if u.line.is_prepaid:
+        parts.append(Text.assemble((tr("Balance") + "   ", "label"), (fmt_eur(u.balance_eur), "digi.accent")))
+    spent = sum(u.extra_charges_eur.values())
+    if spent > 0:
+        parts.append(Text(f"! {tr('Outside plan')}   {fmt_eur(spent)}", style="warn"))
+    parts.extend(_usage_advice(u))
+    if u.is_blocked:
+        parts.append(Text(tr("Line blocked"), style="err"))
+    return Group(*parts)
+
+
+def usage_body(u: Usage, bar_width: int = BAR_WIDTH, *, stacked: bool = False) -> Group:
+    width = bar_width
+    parts: list[RenderableType] = [_line_header(u.line), Text(""), _usage_headline(u), *_usage_advice(u), Text("")]
 
     # Gauges per bucket
     if u.buckets:
@@ -473,51 +539,34 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
         g.add_column(style="label", no_wrap=True, min_width=10)
         g.add_column(no_wrap=True)
         g.add_column(justify="right", no_wrap=True)
-        if not compact:
-            g.add_column(justify="right", style="muted", no_wrap=True)
+        g.add_column(justify="right", style="muted", no_wrap=True)
         for b in u.buckets:
             stops = BUCKET_GRADIENTS.get(b.kind, GRAD_PRODUCT)
             value = Text()
-            value.append(fmt_gb(b.remaining_gb), style="bold")
+            value.append(fmt_gb(b.remaining_gb if b.measured else None), style="bold")
             value.append(f" / {fmt_gb(b.total_gb)}", style="muted")
-            cells: list[RenderableType] = [
-                tr(b.label),
-                bar(b.percent_left / 100, stops, width),
-                value,
-            ]
-            if not compact:
-                cells.append(f"{b.percent_left:.0f} %")
-            g.add_row(*cells)
-        parts.append(g)
+            gauge = bar(b.percent_left / 100, stops, width) if b.measured else Text("—")
+            percent = f"{b.percent_left:.0f} %" if b.measured else ""
+            if stacked:
+                parts.append(Text.assemble((tr(b.label) + "  ", "label"), value))
+                parts.append(Text.assemble(gauge, "  " + percent))
+            else:
+                g.add_row(tr(b.label), gauge, value, percent)
+        if not stacked:
+            parts.append(g)
     elif not u.unlimited:
         parts.append(Text(tr("DIGI returned no data buckets for this line."), style="muted"))
 
-    if compact:
-        return Group(*parts)
-
     # Billing period
     if u.billing_start and u.billing_end:
-        try:
-            start, end = date.fromisoformat(u.billing_start), date.fromisoformat(u.billing_end)
-            total = max((end - start).days, 1)
-            elapsed = min(max((date.today() - start).days, 0), total)
-            frac = elapsed / total
-        except ValueError:
-            frac = 0.0
         parts.append(Text(""))
-        per = Table.grid(padding=(0, 2))
-        per.add_column(style="label", no_wrap=True, min_width=10)
-        per.add_column(no_wrap=True)
-        per.add_column(no_wrap=True)
-        left = ntr("{n} day left", "{n} days left", u.days_left) if u.days_left is not None else ""
-        per.add_row(
-            tr("Period"),
-            bar(frac, GRAD_TIME, width),
-            Text(
-                f"{fmt_date(u.billing_start, False)} → {fmt_date(u.billing_end, False)} · {left}",
-                style="muted",
-            ),
-        )
+        per = Text(tr("Period") + "  ", style="label")
+        if u.period_elapsed is not None:
+            per.append_text(bar(u.period_elapsed, GRAD_TIME, width))
+        per.append("\n" if stacked else "  ")
+        per.append(f"{fmt_date(u.billing_start, False)} → {fmt_date(u.billing_end, False)}", style="muted")
+        if u.days_left is not None:
+            per.append(" · " + ntr("{n} day left", "{n} days left", u.days_left), style="muted")
         parts.append(per)
 
     # National data alone only repeats the headline figure (postpaid and unlimited lines).
@@ -526,16 +575,20 @@ def usage_body(u: Usage, compact: bool = False, bar_width: int | None = None) ->
         parts.append(allowances_grid(u.allowances))
 
     extras: list[tuple[str, Any]] = []
-    if u.line.is_prepaid and u.billing_end and not u.billing_start:
+    if u.billing_end and not u.billing_start:
         left = " · " + ntr("{n} day left", "{n} days left", u.days_left) if u.days_left is not None else ""
-        extras.append((tr("Bundle ends"), Text(f"{fmt_date(u.billing_end)}{left}")))
+        extras.append(
+            (tr("Bundle ends") if u.line.is_prepaid else tr("Period ends"), Text(f"{fmt_date(u.billing_end)}{left}"))
+        )
     if u.line.is_prepaid or u.balance_eur:
         extras.append((tr("Balance"), Text(fmt_eur(u.balance_eur), style="digi.accent")))
     spent = sum(v for v in u.extra_charges_eur.values() if v)
     if u.extra_charges_eur:
         style = "warn" if spent > 0 else "ok"
         detail = ", ".join(f"{k} {fmt_eur(v)}" for k, v in u.extra_charges_eur.items() if v) or tr("none")
-        extras.append((tr("Outside plan"), Text(f"{fmt_eur(spent)}  ({detail})", style=style)))
+        extras.append(
+            (tr("Outside plan"), Text(("! " if spent > 0 else "") + f"{fmt_eur(spent)}  ({detail})", style=style))
+        )
     if u.is_blocked:
         extras.append((tr("Status"), Text(tr("Line blocked"), style="err")))
     if extras:
@@ -579,7 +632,7 @@ def render_invoices(console: Console, data: dict[str, Any]) -> None:
         footer.append_text(sparkline(amounts))
         avg = tr("avg {avg} · max {max}", avg=fmt_eur(sum(amounts) / len(amounts)), max=fmt_eur(max(amounts)))
         footer.append(f"   {avg}", style="muted")
-    pending = [i for i in invoices if (i.status or "").lower() in {"unpaid", "partiallypayed", "partiallypaid"}]
+    pending = [i for i in invoices if i.pending]
     if pending:
         footer.append("\n" + tr("{n} pending payment(s)", n=len(pending)), style="err")
     console.print(
@@ -724,48 +777,78 @@ def render_home(console: Console, data: dict[str, Any]) -> None:
     sub = Text(f"  {counts} · {now_hm()}", style="muted")
     console.print(Padding(Group(Text.assemble(hello, sub)), (0, 2, 1, 2)))
 
-    usages: list[Usage] = data.get("usages", [])
+    console.print(home_cards(data, console.width))
+    console.print(Text("  " + tr("digi --help to see all commands"), style="muted"))
+
+
+def home_cards(data: dict[str, Any], width: int) -> Group:
+    """Stack summaries on smaller screens. Keep balances and warnings beside their own line."""
+    parts: list[RenderableType] = []
+    usages: list[Usage] = data["usages"]
     if usages:
-        cards = [card(usage_body(u, compact=True), None) for u in usages]
-        per_row = 2 if console.width >= 110 and len(cards) > 1 else 1
-        if per_row == 1:
-            for c in cards:
-                console.print(c)
-        else:
-            grid = Table.grid(expand=True, padding=(0, 1))
-            for _ in range(per_row):
-                grid.add_column(ratio=1)
-            for i in range(0, len(cards), per_row):
-                row: list[RenderableType] = list(cards[i : i + per_row])
-                row += [Text("")] * (per_row - len(row))
-                grid.add_row(*row)
-            console.print(grid)
+        per_row = 2 if width >= 106 and len(usages) > 1 else 1
+        grid = Table.grid(expand=True, padding=(0, 1))
+        for _ in range(per_row):
+            grid.add_column(ratio=1)
+        for i in range(0, len(usages), per_row):
+            row: list[RenderableType] = []
+            for u in usages[i : i + per_row]:
+                title = Text.assemble(" ", _line_header(u.line), " ")
+                row.append(
+                    Panel(
+                        usage_summary(u, width // per_row),
+                        title=title,
+                        title_align="left",
+                        border_style="digi.border",
+                        box=box.ASCII if STATE.plain else box.ROUNDED,
+                        padding=(0, 2),
+                    )
+                )
+            grid.add_row(*row, *[Text("") for _ in range(per_row - len(row))])
+        parts.append(grid)
+
+    for ct in data["contracts"]:
+        rows: list[RenderableType] = []
+        estimate = data["estimates"].get(ct.id)
+        if estimate is not None:
+            rows.append(
+                Text.assemble(
+                    (tr("Next invoice (estimate)") + "  ", "label"),
+                    (fmt_eur(estimate.amount_eur), "digi.accent"),
+                    ("  " + fmt_date(estimate.issue_date) if estimate.issue_date else "", "muted"),
+                )
+            )
+        invoices = data["invoices"].get(ct.id, [])
+        if invoices:
+            last = invoices[0]
+            rows.append(
+                Text.assemble(
+                    (tr("Latest invoice") + "  ", "label"),
+                    (fmt_date(last.date) + "  ", "muted"),
+                    (fmt_eur(last.amount_eur) + "  ", "bold"),
+                    invoice_status(last),
+                )
+            )
+            pending = sum(inv.pending for inv in invoices)
+            if pending:
+                note = ntr("{n} invoice pending payment", "{n} invoices pending payment", pending)
+                rows.append(Text("! " + note, style="err"))
+        if rows:
+            parts.append(card(Group(*rows), f"{tr('Billing')} · {contract_title(ct)}"))
 
     others = [ln for ln in data["lines"] if ln.kind != "mobile"]
     if others:
-        row = Text()
+        products = Text()
         for i, ln in enumerate(others):
             if i:
-                row.append("   ")
-            row.append_text(line_badges(ln))
-            row.append(f" {ln.alias or ln.product or ln.id}", style="bold")
-        console.print(card(row, tr("Other products")))
+                products.append("   ")
+            products.append_text(line_badges(ln))
+            products.append(f" {ln.alias or ln.product or ln.id}", style="bold")
+        parts.append(card(products, tr("Other products")))
 
-    bills = data.get("invoices", [])
-    if bills:
-        t = table(
-            (tr("Contract"), {"style": "bold"}),
-            (tr("Latest invoice"), {"no_wrap": True}),
-            (tr("Amount"), {"justify": "right", "style": "bold"}),
-            (tr("Status"), {}),
-        )
-        for c, inv in bills:
-            t.add_row(contract_title(c), fmt_date(inv.date), fmt_eur(inv.amount_eur), invoice_status(inv))
-        console.print(card(t, tr("Billing")))
-
-    for warning in data.get("warnings", []):
-        console.print(Text(f"  ! {warning}", style="warn"))
-    console.print(Text("  " + tr("digi --help to see all commands"), style="muted"))
+    for warning in data["warnings"]:
+        parts.append(Text(f"  ! {warning}", style="warn"))
+    return Group(*parts)
 
 
 # -- auth, doctor, config, theme ---------------------------------------------------------
