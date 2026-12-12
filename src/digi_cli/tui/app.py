@@ -51,7 +51,7 @@ DIGI_THEME = Theme(
     },
 )
 
-MAIN_ONLY_ACTIONS = {"goto", "refresh", "help", "logout", "focus_nav"}
+MAIN_ONLY_ACTIONS = {"goto", "refresh", "help", "logout", "focus_nav", "toggle_menu"}
 
 # Keep-alive: every minute, if the session ends within RENEW_BEFORE seconds and someone pressed a key or used the
 # mouse within ``keep_alive_minutes``, one renewal (``DigiService.keep_alive``). About one request every 10 minutes.
@@ -114,6 +114,7 @@ class DigiApp(App[None]):
     BINDINGS: ClassVar = [
         *(Binding(nav_key(i), f"goto('{s.KEY}')", s.TITLE, show=False) for i, s in enumerate(SECTIONS, 1)),
         Binding("r", "refresh", "Refresh"),
+        Binding("m", "toggle_menu", "Menu"),
         Binding("question_mark", "help", "Help"),
         Binding("q", "quit", "Quit"),
     ]
@@ -141,7 +142,10 @@ class DigiApp(App[None]):
     def on_mount(self) -> None:
         self.register_theme(DIGI_THEME)
         self.theme = "digi"
-        self.query_one("#nav", OptionList).focus()
+        if self.query_one("#sidebar").display:
+            self.query_one("#nav", OptionList).focus()
+        else:
+            self.sections[self.current].focus_primary()
         if self.service.demo:
             self._update_who()
             self.sections[self.current].activate()
@@ -264,6 +268,8 @@ class DigiApp(App[None]):
         section = self.sections[key]
         section.activate()
         if focus:
+            if self.size.width < 100:
+                self.query_one(Shell).remove_class("-expanded")
             section.focus_primary()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -294,7 +300,19 @@ class DigiApp(App[None]):
         self.show_section(key, focus=True)
 
     def action_focus_nav(self) -> None:
+        shell = self.query_one(Shell)
+        shell.remove_class("-collapsed")
+        shell.add_class("-expanded")
         self.query_one("#nav", OptionList).focus()
+
+    def action_toggle_menu(self) -> None:
+        if self.query_one("#sidebar").display:
+            shell = self.query_one(Shell)
+            shell.remove_class("-expanded")
+            shell.add_class("-collapsed")
+            self.sections[self.current].focus_primary()
+        else:
+            self.action_focus_nav()
 
     def action_refresh(self) -> None:
         current = self.sections[self.current]

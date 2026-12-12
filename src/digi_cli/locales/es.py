@@ -545,6 +545,7 @@ MESSAGES: dict[str, str] = {
     "File operation failed: {error}": "Ha fallado la operación con el archivo: {error}",
     "Home": "Inicio",
     "Loading…": "Cargando…",
+    "Show or hide the menu": "Mostrar u ocultar el menú",
     "top-ups": "recargas",
     "Hello, {name}": "Hola, {name}",
     "Hello": "Hola",

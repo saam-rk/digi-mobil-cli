@@ -380,6 +380,7 @@ HELP_KEYS = [
     ("↑ ↓  enter", i18n.mark("Move and open in the menu, the tables and the lists")),
     ("tab", i18n.mark("Move between the menu and the content")),
     ("esc", i18n.mark("Back to the menu")),
+    ("m", i18n.mark("Show or hide the menu")),
     ("r", i18n.mark("Refresh (the data never updates by itself)")),
     ("d / o", i18n.mark("Invoices: download the PDF / open the last one")),
     ("p", i18n.mark("Services & PUK: show or hide the PUK")),

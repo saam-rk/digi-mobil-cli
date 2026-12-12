@@ -54,11 +54,33 @@ Screen {
 }
 
 .-narrow #sidebar {
+    display: none;
     width: 25;
+}
+
+#shell.-expanded #sidebar {
+    display: block;
+}
+
+#shell.-collapsed #sidebar {
+    display: none;
 }
 
 .-narrow #logo {
     display: none;
+}
+
+.-narrow .section {
+    padding: 1 1 0 1;
+}
+
+.-narrow .controls .picker {
+    width: 1fr;
+    margin-right: 1;
+}
+
+.-narrow .picker {
+    max-width: 100%;
 }
 
 /* -- sections ----------------------------------------------------------------- */

@@ -247,6 +247,50 @@ def test_small_terminal_renders_without_errors(fake, logged_in) -> None:
     run_app(scenario, size=(80, 24))
 
 
+def test_narrow_usage_keeps_all_details_with_the_menu_open_or_closed(fake, logged_in) -> None:
+    config.save_settings({"language": "es"})
+
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        sidebar = app.query_one("#sidebar")
+        assert not sidebar.display
+        scroll = app.sections["home"].query_one(".section-scroll")
+        assert app.focused is scroll
+        await press(app, pilot, "down")
+        assert scroll.scroll_y > 0
+        await press(app, pilot, "escape")
+        assert sidebar.display and app.focused is app.query_one("#nav")
+        await press(app, pilot, "2")
+        assert not sidebar.display
+        for expected in (True, False):
+            await press(app, pilot, "m")
+            assert sidebar.display is expected
+            section = app.sections["usage"]
+            # Render with the actual available width, not the test helper's wide console.
+            console = Console(width=section.body.size.width, file=io.StringIO(), theme=THEME, record=True)
+            console.print(section.body.content)
+            text = console.export_text()
+            for value in ("31,4 GB", "Periodo", "Saldo", "4,35 €", "Fuera de tarifa", "0,15 €"):
+                assert value in text
+        await pilot.resize_terminal(125, 36)
+        await settle(app, pilot)
+        assert "4,35 €" in body(app, "usage")
+        assert fake.paths().count("/v2/getUserContracts") == 1
+
+    run_app(scenario, size=(80, 24))
+
+
+def test_resize_hides_a_focused_menu_without_losing_keyboard_navigation(fake, logged_in) -> None:
+    async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
+        assert app.focused is app.query_one("#nav")
+        await pilot.resize_terminal(80, 24)
+        await settle(app, pilot)
+        assert app.focused is app.sections["home"].query_one(".section-scroll")
+        await press(app, pilot, "escape")
+        assert app.focused is app.query_one("#nav")
+
+    run_app(scenario)
+
+
 def test_topups_start_on_the_prepaid_line(fake, logged_in) -> None:
     async def scenario(app: DigiApp, pilot: Pilot[None]) -> None:
         await press(app, pilot, "4")
