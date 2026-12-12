@@ -19,7 +19,7 @@ from typing import Any, TypeVar
 
 from textual.worker import NoActiveWorker, get_current_worker
 
-from digi_cli import session
+from digi_cli import config, session
 from digi_cli.api.client import DigiClient
 from digi_cli.commands import common
 from digi_cli.errors import Blocked, DigiError, NotFound, UsageError
@@ -82,6 +82,9 @@ class DigiService:
     - ``_state`` guards the cache and the client reference for a moment only, so the UI thread can refresh,
       sign in or sign out without ever waiting for a request in flight.
     """
+
+    demo = False
+    settings = config
 
     def __init__(self) -> None:
         self._requests = threading.RLock()

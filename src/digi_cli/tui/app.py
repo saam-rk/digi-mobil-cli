@@ -141,9 +141,13 @@ class DigiApp(App[None]):
     def on_mount(self) -> None:
         self.register_theme(DIGI_THEME)
         self.theme = "digi"
+        self.query_one("#nav", OptionList).focus()
+        if self.service.demo:
+            self._update_who()
+            self.sections[self.current].activate()
+            return
         self.service.on_renewed = self._renewed_in_worker
         self.set_interval(KEEP_ALIVE_TICK, self.keep_alive_tick)
-        self.query_one("#nav", OptionList).focus()
         try:
             sess = session.load(required=False)
         except DigiError as exc:
@@ -159,6 +163,9 @@ class DigiApp(App[None]):
             self.sections[self.current].activate()
 
     def _update_who(self) -> None:
+        if self.service.demo:
+            self.query_one("#who", Static).update(Text(tr("Offline demo\nSample data"), style="digi.cyan"))
+            return
         t = Text()
         try:
             sess = session.load(required=False)
@@ -189,7 +196,7 @@ class DigiApp(App[None]):
 
     def keep_alive_tick(self) -> None:
         """Renew the session if it ends soon and someone is using the app. Never on a session from DIGI_TOKEN."""
-        if self._keeping_alive or self._renewal_refused:
+        if self.service.demo or self._keeping_alive or self._renewal_refused:
             return
         limit = config.keep_alive_minutes()
         if limit <= 0 or _monotonic() - self._last_input > limit * 60:
@@ -313,7 +320,7 @@ class DigiApp(App[None]):
         self.push_screen(HelpScreen())
 
     def action_login(self) -> None:
-        if isinstance(self.screen, LoginScreen):
+        if self.service.demo or isinstance(self.screen, LoginScreen):
             return
         previous = self.sections[self.current]
 
@@ -325,6 +332,8 @@ class DigiApp(App[None]):
         self.push_screen(LoginScreen(can_go_back=True), cancelled)
 
     def action_logout(self) -> None:
+        if self.service.demo:
+            return
         try:
             current = session.load(required=False)
         except DigiError:
@@ -363,11 +372,17 @@ class DigiApp(App[None]):
                     tr("Open the {section} section (key {key})", section=title, key=nav_key(i)),
                     self._goto_cb(s.KEY),
                 )
-            yield SystemCommand(tr("Refresh"), tr("Ask DIGI again for the data on screen (key r)"), self.action_refresh)
-            yield SystemCommand(
-                tr("Sign in again"), tr("Sign in with a browser window or paste a Cookie header"), self.action_login
+            refresh_hint = (
+                tr("Reload the sample data (key r)")
+                if self.service.demo
+                else tr("Ask DIGI again for the data on screen (key r)")
             )
-            yield SystemCommand(tr("Sign out"), tr("Delete the session saved on this computer"), self.action_logout)
+            yield SystemCommand(tr("Refresh"), refresh_hint, self.action_refresh)
+            if not self.service.demo:
+                yield SystemCommand(
+                    tr("Sign in again"), tr("Sign in with a browser window or paste a Cookie header"), self.action_login
+                )
+                yield SystemCommand(tr("Sign out"), tr("Delete the session saved on this computer"), self.action_logout)
             yield SystemCommand(tr("Help"), tr("Keyboard shortcuts (key ?)"), self.action_help)
         # Textual's own commands (theme, keys, quit…): in the same language when the catalog knows them.
         for command in super().get_system_commands(screen):
@@ -387,15 +402,15 @@ class DigiApp(App[None]):
         current = self.sections[self.current]
         previous_language = i18n.language()
         try:
-            settings = config.load_settings()
+            settings = self.service.settings.load_settings()
             settings["language"] = code
-            config.save_settings(settings)
+            self.service.settings.save_settings(settings)
         except OSError as exc:
             if isinstance(current, SettingsSection):
                 current.reset_language_picker()
             self.notify(tr("File operation failed: {error}", error=exc), severity="error")
             return
-        if i18n.set_language(None) == previous_language:
+        if i18n.set_language(code if self.service.demo else None) == previous_language:
             if isinstance(current, SettingsSection):
                 current.reset_language_picker()
             if code != previous_language:
@@ -432,6 +447,8 @@ class DigiApp(App[None]):
 
     def require_login(self, exc: DigiError | None = None) -> None:
         """The session is missing or DIGI rejected it: ask for a new one."""
+        if self.service.demo:
+            return
         self._forget_everything()
         if isinstance(self.screen, LoginScreen):
             self.screen.can_go_back = False

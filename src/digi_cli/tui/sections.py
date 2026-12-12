@@ -269,6 +269,9 @@ class Section(Vertical):
     def _render_title(self) -> None:
         t = Text()
         t.append_text(gradient_text(self._title, GRAD_BRAND))
+        if self.service.demo:
+            t.append("  ")
+            t.append(f" {tr('DEMO')} ", style="badge.mobile")
         updated = tr("updated {time}", time=self.updated_at) if self.updated_at else ""
         extra = " · ".join(x for x in (self._subtitle, updated) if x)
         if extra:
@@ -540,6 +543,11 @@ class InvoicesSection(Section):
         self.selected_contract: str | None = None
         self.last_download: Path | None = None
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if self.service.demo and action in {"download", "open_last"}:
+            return False
+        return super().check_action(action, parameters)
+
     def compose_controls(self) -> Iterable[Widget]:
         with Horizontal(classes="controls"):
             yield Select[str]([], prompt=tr("Contract"), id="invoice-contract", classes="picker")
@@ -562,10 +570,14 @@ class InvoicesSection(Section):
             return {"contracts": []}
         ct = next((c for c in contracts if c.id == self.selected_contract), None)
         if ct is None:
-            try:
-                ct = common.select_contract(self.service.contracts(), None, postpaid=True, warn=False)
-            except DigiError:
-                ct = contracts[0]
+            if self.service.demo:
+                default = self.service.settings.get_setting("default_contract")
+                ct = next((c for c in contracts if c.id == default), contracts[0])
+            else:
+                try:
+                    ct = common.select_contract(self.service.contracts(), None, postpaid=True, warn=False)
+                except DigiError:
+                    ct = contracts[0]
         invoices = self.service.invoices(ct)
         try:
             estimate = self.service.estimated(ct)
@@ -648,6 +660,9 @@ class InvoicesSection(Section):
         self.last_download = None
 
     def _render_hint(self) -> None:
+        if self.service.demo:
+            self.query_one(".hint", Static).update(Text(tr("PDFs are unavailable in the demo."), style="muted"))
+            return
         t = Text(" ")
         for key, label in (("↑↓", tr("choose")), ("d", tr("download PDF")), ("o", tr("open it"))):
             t.append(f" {key} ", style="badge.mobile")
@@ -848,7 +863,7 @@ class LinesSection(Section):
                 Text(titles.get(ln.contract_id or "", ln.contract_id or "—"), style="muted"),
             )
         dt.display = bool(lines)
-        default = config.get_setting("default_line")
+        default = self.service.settings.get_setting("default_line")
         summary = Text()
         for c in contracts:
             summary.append(" ● ", style="digi.cyan")
@@ -859,7 +874,7 @@ class LinesSection(Section):
             summary.append("\n")
         if default:
             summary.append(" " + tr("Default line: {line}", line=default), style="muted")
-            problem = common.saved_line_problem(lines)
+            problem = None if self.service.demo else common.saved_line_problem(lines)
             if problem is not None:
                 summary.append(
                     " · " + tr("it {problem}, so the first line of each kind is used", problem=tr(problem)),
@@ -1117,12 +1132,13 @@ class AccountSection(Section):
     def compose_content(self) -> Iterable[Widget]:
         with VerticalScroll(classes="section-scroll"):
             yield Static(classes="section-body")
-            with Horizontal(classes="buttons"):
-                yield Button(tr("Sign in again"), id="relogin", variant="primary")
-                yield Button(tr("Sign out"), id="logout", variant="error")
+            if not self.service.demo:
+                with Horizontal(classes="buttons"):
+                    yield Button(tr("Sign in again"), id="relogin", variant="primary")
+                    yield Button(tr("Sign out"), id="logout", variant="error")
 
     def fetch(self) -> dict[str, Any]:
-        sess = session.load(required=False)
+        sess = None if self.service.demo else session.load(required=False)
         account = None
         error = None
         try:
@@ -1185,7 +1201,8 @@ class AccountSection(Section):
 
         parts.append(Text(" " + tr("Language, default line and contract: Settings (press 0)."), style="muted"))
         self.body.update(Group(*parts))
-        self.query_one("#logout", Button).disabled = d["source"] == "env"
+        if not self.service.demo:
+            self.query_one("#logout", Button).disabled = d["source"] == "env"
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "relogin":
@@ -1257,6 +1274,9 @@ class SettingsSection(Section):
                 id="setting-contract",
                 classes="picker",
             )
+            if self.service.demo:
+                yield Static(classes="section-body")
+                return
             minutes = config.keep_alive_minutes()
             yield Static(
                 Text(tr("Keep the session alive while you use the app"), style="label"), classes="setting-label"
@@ -1322,7 +1342,7 @@ class SettingsSection(Section):
         self._set_select("setting-language", [(n, c) for c, n in i18n.LANGUAGES.items()], i18n.language())
 
     def _show_settings(self, contracts: list[Contract] | None, *, show_loading: bool = True) -> None:
-        settings = config.load_settings()
+        settings = self.service.settings.load_settings()
         lines = common.all_lines(contracts) if contracts else []
 
         line_opts = [(tr("Automatic: the first line of each kind"), AUTO)]
@@ -1335,9 +1355,12 @@ class SettingsSection(Section):
         )
         self._set_select("setting-line", line_opts, line_value)
         self._set_select("setting-contract", contract_opts, contract_value)
+        self.reset_language_picker()
+        if self.service.demo:
+            self.query_one("#language-note", Static).update(Text(tr("Changes last only for this demo."), style="muted"))
+            return
         minutes = config.keep_alive_minutes()
         self._set_select("setting-keep-alive", keep_alive_options(minutes), str(minutes))
-        self.reset_language_picker()
 
         note = Text(
             tr("The app and the digi commands speak this language. JSON output is always in English."), style="muted"
@@ -1439,12 +1462,12 @@ class SettingsSection(Section):
         if key is None:
             return
         try:
-            settings = config.load_settings()
+            settings = self.service.settings.load_settings()
             if value == AUTO:
                 settings.pop(key, None)
             else:
                 settings[key] = value
-            config.save_settings(settings)
+            self.service.settings.save_settings(settings)
         except OSError as exc:
             self._set_select(select_id, self._select_options[select_id], self._shown[select_id])
             self.app.notify(tr("File operation failed: {error}", error=exc), severity="error")
@@ -1456,7 +1479,10 @@ class SettingsSection(Section):
         for section in self.digi_app.sections.values():
             if section is not self:
                 section.stale = True  # drawn again from the cache when opened, with the new default
-        self.app.notify(tr("Saved. The digi commands use it too."), timeout=3)
+        message = (
+            tr("Changes last only for this demo.") if self.service.demo else tr("Saved. The digi commands use it too.")
+        )
+        self.app.notify(message, timeout=3)
 
 
 SECTIONS: list[type[Section]] = [

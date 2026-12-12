@@ -968,6 +968,15 @@ MESSAGES: dict[str, str] = {
     "Quit the application as soon as possible": "Sale de la aplicación cuanto antes",
     "Screenshot": "Captura",
     "Save an SVG 'screenshot' of the current screen": "Guarda una «captura» SVG de la pantalla actual",
+    "DEMO": "DEMO",
+    "Explore the interactive app offline with sample data. No sign-in needed.": (
+        "Explora la aplicación sin conexión y con datos de ejemplo. No necesitas iniciar sesión."
+    ),
+    "Offline demo\nSample data": "Demo sin conexión\nDatos de ejemplo",
+    "Reload the sample data (key r)": "Vuelve a cargar los datos de ejemplo (tecla r)",
+    "Sign-in is unavailable in the demo.": "El inicio de sesión no está disponible en la demo.",
+    "PDFs are unavailable in the demo.": "Los PDF no están disponibles en la demo.",
+    "Changes last only for this demo.": "Los cambios se descartan al salir de la demo.",
     "Theme": "Tema",
     "Change the current theme": "Cambia el tema actual",
 }
