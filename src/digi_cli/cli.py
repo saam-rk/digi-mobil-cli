@@ -244,6 +244,7 @@ app.add_typer(auth.app, name="auth", rich_help_panel=P_ACCOUNT)
 
 # Usage and invoices
 app.command("usage", rich_help_panel=P_USE)(usage.usage)
+app.command("quick", rich_help_panel=P_USE)(usage.quick)
 app.add_typer(invoices.app, name="invoices", rich_help_panel=P_USE)
 app.command("recharges", rich_help_panel=P_USE)(lines_extra.recharges)
 

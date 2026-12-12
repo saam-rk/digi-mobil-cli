@@ -555,6 +555,20 @@ MESSAGES: dict[str, str] = {
     "all actions": "todas las acciones",
     "Usage": "Consumo",
     "Usage · {n} lines": "Consumo · {n} líneas",
+    "Show remaining data, days and prepaid balance on one line.": (
+        "Muestra los datos, los días restantes y el saldo de prepago en una sola línea."
+    ),
+    "One-line summary, like digi quick.": "Resumen en una línea, como digi quick.",
+    "Choose either --short or --all.": "Elige entre --short y --all.",
+    "{amount} balance": "{amount} de saldo",
+    "Daily budget": "Presupuesto diario",
+    "{amount}/day": "{amount}/día",
+    "Less than 1 GB left.": "Queda menos de 1 GB.",
+    "{used}% of data used in {elapsed}% of the period.": (
+        "Has consumido el {used} % de tus datos en el {elapsed} % del periodo."
+    ),
+    "Your bundle ends tomorrow.": "Tu bono vence mañana.",
+    "Period ends": "Fin del periodo",
     "{n} mobile line": "{n} línea móvil",
     "{n} mobile lines": "{n} líneas móviles",
     "There are no mobile lines in this account.": "No hay líneas móviles en esta cuenta.",

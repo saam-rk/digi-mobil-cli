@@ -24,6 +24,8 @@ COMMANDS = [
     ["contracts"],
     ["lines"],
     ["usage"],
+    ["quick"],
+    ["usage", "--short"],
     ["usage", "--all"],
     ["invoices", "list"],
     ["invoices", "last"],

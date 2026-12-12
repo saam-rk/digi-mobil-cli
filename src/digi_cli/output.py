@@ -106,8 +106,10 @@ def to_jsonable(obj: Any, include_raw: bool = False) -> Any:
     return obj
 
 
-def print_json(data: Any) -> None:
-    sys.stdout.write(json.dumps(to_jsonable(data, STATE.raw), ensure_ascii=False, indent=2, default=str))
+def print_json(data: Any, *, compact: bool = False) -> None:
+    sys.stdout.write(
+        json.dumps(to_jsonable(data, STATE.raw), ensure_ascii=False, indent=None if compact else 2, default=str)
+    )
     sys.stdout.write("\n")
     sys.stdout.flush()
 
