@@ -7,14 +7,14 @@ from typing import Any
 import typer
 
 from digi_cli import output
-from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, is_prepaid_reply
+from digi_cli.commands.common import all_lines, client, fetch_contracts, is_prepaid_reply, query
 from digi_cli.errors import DigiError
 from digi_cli.i18n import tr
 from digi_cli.models import parse_account, parse_invoice, parse_usage
 from digi_cli.ui import contract_title, render_home
 
 
-@guard
+@query
 def home(
     max_lines: int = typer.Option(4, "--max-lines", min=1, max=10, help="Maximum number of mobile lines with usage."),
 ) -> None:

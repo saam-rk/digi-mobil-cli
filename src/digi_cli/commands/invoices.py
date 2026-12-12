@@ -9,7 +9,7 @@ import typer
 from rich.text import Text
 
 from digi_cli import output
-from digi_cli.commands.common import client, fetch_contracts, guard, select_contract
+from digi_cli.commands.common import client, fetch_contracts, guard, query, select_contract
 from digi_cli.errors import NotFound, UsageError
 from digi_cli.i18n import tr
 from digi_cli.models import Invoice, parse_estimated, parse_invoice, parse_invoices
@@ -24,7 +24,7 @@ CONTRACT_OPT = typer.Option(None, "--contract", "-c", help="Contract ID, number,
 
 
 @app.command("list")
-@guard
+@query
 def list_(
     contract: str = CONTRACT_OPT,
     limit: int = typer.Option(24, "--limit", "-n", min=1, help="How many invoices to show."),
@@ -69,7 +69,7 @@ def _csv_row(contract_id: str | None, inv: Invoice) -> list[str]:
 
 
 @app.command("last")
-@guard
+@query
 def last(contract: str = CONTRACT_OPT) -> None:
     """The latest issued invoice."""
     with client() as c, output.working():
@@ -82,7 +82,7 @@ def last(contract: str = CONTRACT_OPT) -> None:
 
 
 @app.command("next")
-@guard
+@query
 def next_(contract: str = CONTRACT_OPT) -> None:
     """Estimate of the next invoice."""
     with client() as c, output.working():

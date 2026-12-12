@@ -141,6 +141,9 @@ MESSAGES: dict[str, str] = {
         "No se ha elegido ningún navegador automáticamente. Pega la sesión o define DIGI_BROWSER para elegir uno."
     ),
     "Sign in with a browser window": "Iniciar sesión con una ventana del navegador",
+    "[Y/n]": "[S/n]",
+    "[y/N]": "[s/N]",
+    "Your session has expired. Sign in again?": "Tu sesión ha caducado. ¿Quieres iniciar sesión de nuevo?",
     "Open the sign-in window?": "¿Abrir la ventana de inicio de sesión?",
     "Starting…": "Iniciando…",
     "No window opened. Paste the session instead (Ctrl+C to quit).": (

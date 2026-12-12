@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import getpass
+import os
 import sys
 import threading
 from functools import partial
@@ -63,25 +64,25 @@ def _verify(sess: session.Session) -> str | None:
     return info.get("name") if isinstance(info, dict) else None
 
 
-def _do_import(text: str, uuid: str | None, verify: bool) -> None:
+def _pasted_session(text: str, uuid: str | None, verify: bool) -> login.LoginResult:
     sess = session.parse_import(text, uuid=uuid)
     name = None
     if verify:
         with output.working(tr("Checking the session with DIGI…")):
             name = login.verify_pasted(sess, _verify)
-    _save_and_report(sess, name, verified=verify, method="paste")
+    return login.LoginResult(sess, name, "paste")
 
 
-def _save_and_report(sess: session.Session, name: str | None, *, verified: bool, method: str) -> None:
-    path = session.save(sess)
-    data = sess.public_dict() | {"verified": verified, "method": method, "saved_to": str(path)}
+def _save_and_report(result: login.LoginResult, *, verified: bool) -> None:
+    path = session.save(result.session)
+    data = result.session.public_dict() | {"verified": verified, "method": result.method, "saved_to": str(path)}
     if output.STATE.json:
         output.print_json(data)
         return
     msg = Text()
     msg.append("✓ " + tr("Session imported"), style="ok")
-    if name:
-        msg.append(" · " + tr("hello, {name}", name=name), style="bold")
+    if result.name:
+        msg.append(" · " + tr("hello, {name}", name=result.name), style="bold")
     minutes = data.get("expires_in_minutes")
     if minutes is not None:
         msg.append("\n" + tr("Expires in {time}", time=fmt_time_left(minutes)), style="muted")
@@ -120,15 +121,32 @@ def _pick_browser() -> Path | None:
     return exe
 
 
+def _confirm(question: str, *, default: bool) -> bool:
+    """Keep prompts entirely on stderr and accept the Spanish answer shown in the prompt."""
+    choices = tr("[Y/n]") if default else tr("[y/N]")
+    while True:
+        print(f"{question} {choices} ", end="", file=sys.stderr, flush=True)
+        line = sys.stdin.readline()
+        if not line:
+            raise login.LoginCancelled()
+        answer = line.strip().casefold()
+        if not answer:
+            return default
+        if answer in ("y", "yes", "s", "si", "sí"):
+            return True
+        if answer in ("n", "no"):
+            return False
+
+
 def _consent(exe: Path, timeout: int) -> bool:
     text = tr(CONSENT).format(
         browser=browser.browser_name(exe), cleanup=browser.cleanup_disclosure(exe), minutes=max(1, round(timeout / 60))
     )
     output.err_console().print(card(Text.from_markup(text), tr("Sign in with a browser window")))
-    return typer.confirm(tr("Open the sign-in window?"), default=False, err=True)
+    return _confirm(tr("Open the sign-in window?"), default=False)
 
 
-def _browser_flow(exe: Path, timeout: int) -> None:
+def _browser_flow(exe: Path, timeout: int) -> login.LoginResult:
     cancel = threading.Event()
     live = None if output.STATE.json or output.STATE.plain else output.err_console()
     starting = f"[digi.accent]{tr('Starting…')}[/]"
@@ -146,14 +164,13 @@ def _browser_flow(exe: Path, timeout: int) -> None:
     try:
         if status is not None:
             status.start()
-        result = login.browser_login(_verify, cancel=cancel, timeout=timeout, on_status=on_status, executable=exe)
+        return login.browser_login(_verify, cancel=cancel, timeout=timeout, on_status=on_status, executable=exe)
     except KeyboardInterrupt:
         cancel.set()
         raise login.LoginCancelled() from None
     finally:
         if status is not None:
             status.stop()
-    _save_and_report(result.session, result.name, verified=True, method=result.method)
 
 
 @app.command("login")
@@ -173,12 +190,23 @@ def login_(
     terminal or without a graphical display (a server, SSH), it asks you to paste the session instead (as
     `digi auth import`).
     """
+    result = _sign_in(paste=paste, no_browser=no_browser, uuid=uuid, verify=verify, timeout=timeout)
+    _save_and_report(result, verified=verify)
+
+
+def _sign_in(
+    *,
+    paste: bool = False,
+    no_browser: bool = False,
+    uuid: str | None = None,
+    verify: bool = True,
+    timeout: int = int(login.DEFAULT_TIMEOUT),
+) -> login.LoginResult:
     if _interactive() and not (paste or no_browser or uuid or not verify):
         exe = _pick_browser()
         if exe is not None:
             if _consent(exe, timeout):
-                _browser_flow(exe, timeout)
-                return
+                return _browser_flow(exe, timeout)
             no_browser = True
             output.note(tr("No window opened. Paste the session instead (Ctrl+C to quit)."))
     if not output.STATE.json:
@@ -186,7 +214,23 @@ def login_(
     if not no_browser and not browser.open_usual_browser(config.WEB_LOGIN_URL):
         output.note(tr("Open it yourself, on this or another device: {url}", url=config.WEB_LOGIN_URL))
     text = _read_secret(tr("Paste the `midigi` cookie or the Cookie header (hidden): "))
-    _do_import(text, uuid, verify)
+    return _pasted_session(text, uuid, verify)
+
+
+def sign_in_again() -> bool:
+    """Offer to recover an expired session before resuming a query, without emitting a login result."""
+    # An environment token would override a fresh sign-in when the command reopens its client.
+    if os.environ.get("DIGI_TOKEN") or not _interactive():
+        return False
+    try:
+        if not sys.stdout.isatty() or not sys.stderr.isatty():
+            return False
+    except (AttributeError, ValueError):
+        return False
+    if not _confirm(tr("Your session has expired. Sign in again?"), default=True):
+        return False
+    session.save(_sign_in().session)
+    return True
 
 
 @app.command("import")
@@ -205,7 +249,7 @@ def import_(
         text = sys.stdin.read()
     else:
         text = getpass.getpass(tr("Paste the `midigi` cookie or the Cookie header (hidden): "))
-    _do_import(text, uuid, verify)
+    _save_and_report(_pasted_session(text, uuid, verify), verified=verify)
 
 
 @app.command("status")

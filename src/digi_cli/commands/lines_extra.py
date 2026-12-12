@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import typer
 
 from digi_cli import output
-from digi_cli.commands.common import all_lines, client, fetch_contracts, guard, select_line
+from digi_cli.commands.common import all_lines, client, fetch_contracts, query, select_line
 from digi_cli.errors import DigiError, NotFound
 from digi_cli.i18n import tr
 from digi_cli.models import parse_fiber, parse_notifications, parse_recharges, parse_services
@@ -17,7 +17,7 @@ from digi_cli.ui import render_fiber, render_notifications, render_puk, render_r
 LINE_ARG = typer.Argument(None, metavar="[LINE]", help="Number, alias, ID or # (see `digi lines`).")
 
 
-@guard
+@query
 def recharges(
     line: str = LINE_ARG,
     days: int = typer.Option(90, "--days", min=1, max=366, help="Days of history."),
@@ -40,7 +40,7 @@ def recharges(
     output.emit({"title": title, "recharges": items}, render_recharges)
 
 
-@guard
+@query
 def services(line: str = LINE_ARG) -> None:
     """Line services: voicemail, call waiting, commercial call blocking, 118xx…"""
     with client() as c, output.working():
@@ -57,7 +57,7 @@ def services(line: str = LINE_ARG) -> None:
     output.emit({"line": ln, "services": parse_services(*sources)}, render_services)
 
 
-@guard
+@query
 def puk(
     line: str = LINE_ARG,
     reveal: bool = typer.Option(False, "--reveal", help="Show the full PUK."),
@@ -76,7 +76,7 @@ def puk(
     )
 
 
-@guard
+@query
 def fiber(line: str = typer.Argument(None, metavar="[LINE]", help="Fiber ID, alias or #.")) -> None:
     """Fiber and router details."""
     with client() as c, output.working():
@@ -89,7 +89,7 @@ def fiber(line: str = typer.Argument(None, metavar="[LINE]", help="Fiber ID, ali
     output.emit(parse_fiber(details, router, ln), render_fiber)
 
 
-@guard
+@query
 def notifications(limit: int = typer.Option(20, "--limit", "-n", min=1, max=100)) -> None:
     """Mi DIGI notifications."""
     with client() as c, output.working():
