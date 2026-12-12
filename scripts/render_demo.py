@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import tempfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path, PurePosixPath
 
 import httpx
@@ -74,7 +74,8 @@ def freeze_demo_values() -> None:
 
     for module in (models, ui, service):
         module.date = DemoDate  # type: ignore[attr-defined]
-    ui.now_hm = sections.now_hm = lambda: DEMO_TIME  # type: ignore[assignment]
+    ui.now_hm = lambda: DEMO_TIME  # type: ignore[assignment]
+    service._now = lambda: datetime.fromisoformat(f"{DEMO_TODAY}T{DEMO_TIME}")  # type: ignore[assignment]
     sections.downloads_dir = lambda: PurePosixPath("~/Downloads")  # type: ignore[assignment]
 
 
@@ -118,8 +119,15 @@ def main() -> None:
     }
     runner = CliRunner()
     for name, args in shots.items():
+        # Set both dimensions so Rich also uses this width in a redirected (TERM=dumb) shell.
         rec = Console(
-            record=True, width=120 if name == "home" else 100, force_terminal=True, color_system="truecolor", theme=None
+            record=True,
+            width=120 if name == "home" else 100,
+            height=36,
+            legacy_windows=False,
+            force_terminal=True,
+            color_system="truecolor",
+            theme=None,
         )
 
         def patched(stderr: bool = False, _rec: Console = rec) -> Console:
@@ -140,7 +148,7 @@ def main() -> None:
 # Section key in the app (1…9) → file name. Same synthetic account as the command screenshots.
 TUI_SHOTS = {"1": "tui-home", "2": "tui-usage", "3": "tui-invoices", "5": "tui-lines"}
 TUI_SIZE = (120, 36)
-TUI_LOGIN_SIZE = (120, 42)  # the sign-in screen is taller: show it whole
+TUI_LOGIN_SIZE = (80, 24)
 
 
 def render_tui(out_dir: Path) -> None:

@@ -26,10 +26,10 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 > use it. Read [`docs/RISKS.md`](docs/RISKS.md).
 
 > [!NOTE]
-> **A Mi DIGI session lasts 15 minutes, and using it renews it.** The app keeps it alive while you use it, and
-> `digi usage` or `digi auth refresh` renew it from the terminal; left alone, it ends and you sign in again with
-> `digi auth login`. The CLI never stores your password ([how it works](docs/AUTHENTICATION.md)). Prepaid accounts
-> are checked with a real account; **postpaid ones (invoices) are not yet**: see
+> **A Mi DIGI session lasts 15 minutes after its last renewal.** The app keeps it alive while you use it.
+> If it expires, interactive queries such as `digi usage` offer to resume once you sign in again.
+> The CLI never stores your password ([how it works](docs/AUTHENTICATION.md)). **Postpaid invoices haven't
+> been checked with a real account yet.** See
 > [what works and what does not](#what-works-and-what-does-not-yet).
 
 ## Contents
@@ -44,13 +44,16 @@ in an interactive app with DIGI's colors, or as JSON for scripts and agents.
 
 ## The app
 
-Run `digi` on its own in a terminal and the app opens: a sidebar with every section of your account, which you can
-use with the keyboard or the mouse. If you have no session yet, it opens on the sign-in screen.
+**Try `digi demo` first.** Explore prepaid and postpaid lines, invoices and fiber offline, without signing in.
+It uses sample data, leaves your session untouched and discards changes to demo settings when you quit.
+
+Run `digi` in a terminal for your own account. Home and Usage load your default mobile first and show the
+other cards as they arrive. From Home, press `2` for Usage, `4` for prepaid top-ups or `3` for postpaid invoices.
 
 | Section | What you see |
 |---------|--------------|
-| **Home** | Data left on each mobile, your other products (fiber, TV) and the latest invoice |
-| **Usage** | Plan, rollover and extra GB, the billing period, days left and out-of-plan spending |
+| **Home** | Data left, prepaid balance and bundle expiry, extra charges, pending invoices and the next estimate when available |
+| **Usage** | Plan, rollover and extra GB, days left, daily budget and warnings when you're on track to run out |
 | **Invoices** | Estimated next invoice, latest one, trend and history. Downloads the PDF |
 | **Top-ups** | Prepaid top-ups: the latest one and the history |
 | **Lines** | Every product of every contract. `enter` opens a line |
@@ -85,10 +88,11 @@ use with the keyboard or the mouse. If you have no session yet, it opens on the 
 
 | Key | What it does |
 |-----|--------------|
-| `1` … `9` | Go to a section (the numbers are in the menu) |
+| `1` … `9`, `0` | Go to a section (`0` opens Settings) |
 | `↑` `↓` `enter` | Move and open in the menu, the tables and the lists |
-| `tab` / `esc` | Move between the menu and the content / back to the menu |
-| `r` | Refresh: ask DIGI again (the data does not refresh by itself; if DIGI asked to wait, not before then) |
+| `m` | Show or hide the sidebar. It starts hidden in narrow terminals |
+| `tab` / `esc` | Move between controls / open and focus the menu |
+| `r` | Refresh the current section. Reopening cached data keeps the original query time |
 | `d` / `o` | Invoices: download the selected PDF / open the last one |
 | `p` | Services & PUK: show or hide the PUK |
 | `ctrl+p` | Command palette: every action, searchable |
@@ -120,8 +124,11 @@ fits down to 80×24. In the legacy `cmd.exe`, use the commands with `--plain`.
 ## Signing in
 
 ```bash
-digi auth login      # or press ctrl+b on the app's sign-in screen
+digi auth login      # or press Enter on the app's sign-in screen
 ```
+
+The app and CLI start in Spanish on a Spanish system and English otherwise. On the sign-in screen, use
+`ctrl+l` or the language button to switch. You can also run `digi config set language es` for Spanish.
 
 The CLI **never asks for your password** and does not try to get around DIGI's captcha. After asking for your
 consent, it opens Mi DIGI in a **separate browser window with a new, empty profile** (Chrome, Chromium, Brave or
@@ -130,18 +137,17 @@ You sign in there yourself (2FA and captcha included), the CLI checks the sessio
 the temporary profile.
 
 No browser it can use? On a server, over SSH or with `digi auth login --paste`, you **paste the `Cookie` header**
-copied from your browser's DevTools instead. The app's sign-in screen explains the steps.
+copied from your browser's DevTools instead. Select **Manual sign-in** in the app for the steps and hidden input.
 
 Step by step, with every limit: [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md).
 
 ## How it works
 
-- **It reuses your session, it does not log in for you.** Mi DIGI protects its login with anti-bot measures, so
-  the CLI keeps the session you opened yourself and sends it as the website does. When DIGI ends it, you get
-  `auth_expired` (exit 3) and sign in again.
+- **You sign in on Mi DIGI.** The CLI reuses that session. After expiry, scripts get `auth_expired` (exit 3)
+  without a prompt. Run `digi auth login` in a terminal to start a new session.
 - **Read-only.** It only reads: it never changes plans, services or payments in your account.
-- **Calm with DIGI's servers.** Requests are spaced out, never sent in parallel, and only made when you open a
-  section or press `r`. If DIGI blocks or rate-limits (403, 429, captcha), it stops and does not retry.
+- **Calm with DIGI's servers.** The app spaces out requests and loads data on demand. Only session renewal runs
+  on a timer. If DIGI blocks or rate-limits (403, 429, captcha), it stops and does not retry.
 - **Your data stays on your computer.** The session is saved in your user folder, where other users cannot read it
   (`0600` on Linux and macOS; on Windows it inherits the folder's permissions: you, administrators and the system),
   and it is only sent to `*.digimobil.es`. The token is never printed, `--verbose` redacts secrets, and the DNI and PUK are masked
@@ -155,7 +161,9 @@ Every section is also a command. In a terminal you get the same colors as the ap
 
 ```text
 digi / digi tui           the interactive app
+digi demo                 explore the app offline with sample data
 digi home                 everything at a glance
+digi quick [LINE]         one line with data left, days left and prepaid balance (also digi usage --short)
 digi usage [LINE]         plan GB, rollover and extra, days left, out-of-plan spending
 digi invoices list        history with trend · last · next (estimated) · download (PDF)
 digi lines / contracts    your products: mobile, fiber, landline, TV
@@ -169,6 +177,7 @@ digi doctor               diagnostics
 ![digi usage in the terminal](docs/assets/usage.svg)
 
 ```bash
+digi quick --pretty       # keep the one-line text even when piping it to a status bar
 digi usage --json | jq '.remaining_gb'
 digi invoices list -j | jq '.invoices[] | select(.status=="unpaid")'
 ```

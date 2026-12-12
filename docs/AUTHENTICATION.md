@@ -31,9 +31,11 @@ keeps the session in cookies. If DIGI ever offers one, it should replace the win
 digi auth login
 ```
 
-In the app (`digi`), the sign-in screen has the same thing: **Sign in with browser** (`ctrl+b`).
+In the app (`digi`), **Sign in with browser** has focus when the sign-in screen opens. Press `Enter` or
+`ctrl+b` to review the consent prompt. Use the language button or `ctrl+l` to switch languages.
 
-1. The CLI explains what is about to happen and asks for your **consent** (`y/N`; the default is no).
+1. The CLI explains what is about to happen and asks for your **consent** (`y/N`, or `s/N` in Spanish).
+   Pressing Enter at this prompt leaves the window closed.
 2. It opens Mi DIGI in a **separate window** of a Chromium-based browser installed on your computer (Chrome,
    Chromium, Brave, then Edge; Windows skips Edge unless you explicitly set `DIGI_BROWSER`). If none is selected,
    paste the session instead. The sign-in window uses a **new, empty profile**
@@ -106,7 +108,8 @@ digi auth login --paste      # opens Mi DIGI in your usual browser and waits for
 digi auth login --no-browser # same, without opening any browser
 ```
 
-It waits for you to paste the session.
+In the app, choose **Manual sign-in** to see the guide and the hidden input. Press `Esc` to return to the
+browser option. If the app cannot find a supported browser or display, it shows the guide when you try to sign in.
 
 1. Sign in to Mi DIGI.
 2. Open **DevTools** (`F12`).
@@ -181,8 +184,8 @@ What the CLI does with it:
   requests send it, and the saved session (`session.json`) gets it with its new `expires_at`. Any other
   `Set-Cookie` is ignored, as is the empty `midigi_bearer` of a `401`. The file is only updated if it still holds
   that same session: a newer sign-in or a `digi auth logout` made meanwhile wins.
-- So `digi usage`, `digi home` and `digi services`, which ask for a mobile line's details or services, extend the
-  session by 15 minutes. `digi auth refresh` does it on demand (two to four requests).
+- `digi quick`, `digi usage`, `digi home` and `digi services` can extend the session by asking for mobile details or
+  services. `digi auth refresh` requests a renewal on demand (two to four requests).
 - **The app** renews it by itself shortly before it ends (one request about every 10 minutes), while you use it:
   it stops after `keep_alive_minutes` without a key press, click or mouse scroll (60 by default; Settings →
   *Keep the session alive while you use the app*, or `digi config set keep_alive_minutes 120`; `0` turns it off).
@@ -195,9 +198,18 @@ Known limits:
 - **Only checked with a prepaid line.** Whether `/postpaid-mobiles/{id}` renews the session too is not known;
   `digi auth refresh` and the app then also try the line's services, and say so if DIGI did not renew it.
 - An account without mobile lines (only fiber or TV) has nothing the CLI calls that renews the session.
-- `digi auth status` reads the expiry from `midigi_bearer` offline and says when the session ends (`expires_at`,
-  `expires_in_minutes`). After that, commands that need the session fail with `auth_expired` without asking DIGI:
-  an expired `midigi_bearer` is rejected and cannot be renewed.
+- Once the `midigi_bearer` has expired, the CLI cannot renew it. It skips requests with known expired credentials.
+
+## When a session expires
+
+If the saved session has expired or DIGI rejects it with a 401, an interactive query such as `digi usage`
+offers to sign you in again. Press `Enter` to continue or `n` to stop with `auth_expired` (exit 3).
+Opening the dedicated sign-in window still requires separate consent. Once DIGI verifies the session, the CLI saves it and
+repeats the original query **once**, with the same arguments. Only the query result goes to stdout.
+
+Recovery requires a terminal on stdin, stdout and stderr. It is disabled for JSON, CSV, `DIGI_TOKEN`,
+`auth` commands, diagnostics, `raw` and invoice downloads. To sign in for the first time, run `digi` or
+`digi auth login`. A missing session still gives `auth_missing` (exit 3) on queries.
 
 ## On a server or over SSH (no desktop)
 
@@ -281,10 +293,9 @@ digi auth logout     # deletes session.json
 ```
 
 `auth status` reads the expiry from the `midigi_bearer` cookie (or from the token, if it is a JWT) and shows it in
-minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3), and account
-commands such as `usage` fail with `auth_expired` (exit 3) without contacting DIGI. `--check` skips the request,
-`doctor` reports a failed Session check (exit 1), and `auth logout` still works. If neither source gives an expiry,
-only a request to DIGI (for example, `--check`) can tell whether it still accepts the session. `--check` asks
-`getUserInfo`, which does not renew the session; `auth refresh` does.
+minutes (`expires_in_minutes`). Once it has passed, `auth status` says `logged_in: false` (exit 3).
+`--check` skips the request, `doctor` reports a failed Session check (exit 1), and `auth logout` still works.
+If neither source gives an expiry, only a request to DIGI (for example, `--check`) can tell whether it still
+accepts the session. `--check` asks `getUserInfo`, which does not renew the session. Use `auth refresh` for renewal.
 
 `logout` **only deletes the local session**. To invalidate the token on the server, sign out from the website.
